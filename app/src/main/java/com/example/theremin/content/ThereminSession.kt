@@ -49,6 +49,12 @@ object ThereminSession {
 
     val muted = mutableStateOf(false)
 
+    /**
+     * 琴前面板上的 POWER 拨动开关:OFF 时整台琴静音、指示灯灭,ON 时正常发声。
+     * 开关本身在 3D 面板上(捏一下拨动,见 [SwitchGesture]),这里只是它唯一的状态源。
+     */
+    val powerOn = mutableStateOf(true)
+
     /** 当前音色:特雷门琴、二胡、小提琴、笛子。 */
     val timbre = mutableStateOf(Timbre.THEREMIN)
 
@@ -71,6 +77,12 @@ object ThereminSession {
 
     /** 游戏难度;准备页改的就是它,下一局按它重建。 */
     val gameDifficulty = mutableStateOf(GameDifficulty.DEFAULT)
+
+    /**
+     * 游戏面板的"调整模式":这时和自由演奏完全一样 —— 可以抓桌、捏边加宽、进设置页。
+     * 退出调整模式回到游戏准备页,设置就锁死(演奏中不能再改)。
+     */
+    val gameAdjusting = mutableStateOf(false)
 
     /** 面板发给游戏状态机的动作(开始 / 重来 / 结束 / 换难度),由 GameSystem 每帧消费。 */
     var gameCommand: GameCommand? = null

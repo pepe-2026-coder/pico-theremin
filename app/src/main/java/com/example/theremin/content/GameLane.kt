@@ -69,7 +69,7 @@ private val LANE_JUDGE_BOTTOM = 56.dp
  * 只读 [GameLaneFrame] 快照,不碰任何状态。
  */
 @Composable
-fun PitchLaneBoard(frame: GameLaneFrame, modifier: Modifier = Modifier) {
+fun PitchLaneBoard(frame: GameLaneFrame, adjusting: Boolean = false, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -81,10 +81,10 @@ fun PitchLaneBoard(frame: GameLaneFrame, modifier: Modifier = Modifier) {
             ),
     ) {
         LaneCanvas(frame, Modifier.fillMaxSize())
-        when (frame.phase) {
-            GameSession.Phase.READY -> LaneOverlay("按「开始」进入游戏")
-            GameSession.Phase.FINISHED -> LaneOverlay("本曲结束")
-            else -> Unit
+        when {
+            adjusting -> LaneOverlay("调整模式 · 调整完成后回到游戏")
+            frame.phase == GameSession.Phase.READY -> LaneOverlay("按「开始」进入游戏")
+            frame.phase == GameSession.Phase.FINISHED -> LaneOverlay("本曲结束")
         }
     }
 }

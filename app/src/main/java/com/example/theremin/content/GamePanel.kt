@@ -17,6 +17,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -58,18 +62,36 @@ private val DIFFICULTY_HEIGHT = 44.dp
 @Composable
 fun GamePanel(
     hud: GameHud,
+    adjusting: Boolean,
     onStart: () -> Unit,
     onRestart: () -> Unit,
     onExit: () -> Unit,
     onDifficulty: (GameDifficulty) -> Unit,
+    onAdjustStart: () -> Unit,
+    onAdjustDone: () -> Unit,
 ) {
     InstrumentTheme {
         ConsolePanel(horizontal = 20.dp, top = 18.dp, bottom = 18.dp) {
-            when (hud.phase) {
-                GameSession.Phase.READY -> ReadyPage(hud, onStart, onExit, onDifficulty)
-                GameSession.Phase.COUNTDOWN -> CountdownPage(hud, onExit)
-                GameSession.Phase.PLAYING -> PlayingPage(hud, onRestart, onExit)
-                GameSession.Phase.FINISHED -> SummaryPage(hud, onRestart, onExit)
+            if (adjusting) {
+                // 调整模式里的"设置"子页:和自由演奏的设置页一样可以调
+                var settings by remember { mutableStateOf(false) }
+                if (settings) {
+                    AdjustSettingsPage(onBack = { settings = false })
+                } else {
+                    AdjustPage(
+                        hud = hud,
+                        onSettings = { settings = true },
+                        onDone = onAdjustDone,
+                        onExit = onExit,
+                    )
+                }
+            } else {
+                when (hud.phase) {
+                    GameSession.Phase.READY -> ReadyPage(hud, onStart, onExit, onDifficulty, onAdjustStart)
+                    GameSession.Phase.COUNTDOWN -> CountdownPage(hud, onExit)
+                    GameSession.Phase.PLAYING -> PlayingPage(hud, onRestart, onExit)
+                    GameSession.Phase.FINISHED -> SummaryPage(hud, onRestart, onExit)
+                }
             }
         }
     }
@@ -82,6 +104,7 @@ private fun ColumnScope.ReadyPage(
     onStart: () -> Unit,
     onExit: () -> Unit,
     onDifficulty: (GameDifficulty) -> Unit,
+    onAdjustStart: () -> Unit,
 ) {
     ConsoleHeader(
         eyebrow = "ARCADE MODE",
@@ -157,9 +180,12 @@ private fun ColumnScope.ReadyPage(
         )
     }
     Spacer(Modifier.height(8.dp))
-    ExitButton(onExit, Modifier.fillMaxWidth().height(GAME_SECONDARY_HEIGHT))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        AdjustButton(onAdjustStart, Modifier.weight(1f).height(GAME_SECONDARY_HEIGHT))
+        ExitButton(onExit, Modifier.weight(1f).height(GAME_SECONDARY_HEIGHT))
+    }
     Spacer(Modifier.height(8.dp))
-    FootHint(hud.hint.ifBlank { "结束后回到共享空间" })
+    FootHint(hud.hint.ifBlank { "开始后设置会锁定 · 想改先点「调整模式」" })
 }
 
 /** 倒计时页:3-2-1,同时提示把手放到天线旁。 */
@@ -389,6 +415,203 @@ private fun ColumnScope.SummaryPage(hud: GameHud, onRestart: () -> Unit, onExit:
     ExitButton(onExit, Modifier.fillMaxWidth().height(GAME_SECONDARY_HEIGHT))
     Spacer(Modifier.height(8.dp))
     FootHint(hud.hint.ifBlank { "${hud.difficulty.label} · 只判音准" })
+}
+
+/**
+ * 调整模式:和自由演奏完全一样。
+ *
+ * 游戏里默认锁住抓桌和捏边加宽(中途挪桌子/改宽度会打乱目标环);
+ * 这里放开,调好位置、宽度和调音参数,点「调整完成」回到准备页 —— 之后设置就锁死,直到开始下一局。
+ */
+@Composable
+private fun ColumnScope.AdjustPage(
+    hud: GameHud,
+    onSettings: () -> Unit,
+    onDone: () -> Unit,
+    onExit: () -> Unit,
+) {
+    ConsoleHeader(
+        eyebrow = "ADJUST MODE",
+        title = "调整模式",
+        trailing = { StatusPill("可调整", live = true) },
+    )
+    Spacer(Modifier.height(8.dp))
+    Text(
+        text = "双手握拳抓住桌面:调高度 / 距离 / 朝向",
+        style = consoleCaptionStyle(),
+        color = ConsoleColor.dim,
+        maxLines = 2,
+    )
+    Text(
+        text = "双手拇指和食指捏住琴左右两侧:拉宽 / 收窄",
+        style = consoleCaptionStyle(),
+        color = ConsoleColor.dim,
+        maxLines = 2,
+    )
+    Text(
+        text = "设置:音高标尺、线性度、明亮度",
+        style = consoleCaptionStyle(),
+        color = ConsoleColor.dim,
+        maxLines = 2,
+    )
+    Text(
+        text = "音域在共享控制台的设置页调整",
+        style = PicoTheme.typography.labelSmall.copy(letterSpacing = 0.2.sp, fontSize = 12.sp),
+        color = ConsoleColor.muted,
+        maxLines = 1,
+    )
+
+    Spacer(Modifier.weight(1f))
+
+    Button(
+        onClick = onSettings,
+        modifier = Modifier.fillMaxWidth().height(GAME_SECONDARY_HEIGHT),
+        size = ButtonDefaults.Max,
+        shape = RoundedCornerShape(14.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = ConsoleColor.surface,
+            contentColor = ConsoleColor.ivory,
+        ),
+        contentPadding = PaddingValues(horizontal = 16.dp),
+    ) {
+        Glyph(GlyphKind.Sliders, Modifier.size(14.dp), color = ConsoleColor.brass)
+        Spacer(Modifier.width(10.dp))
+        Text(
+            text = "设置",
+            style = PicoTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = ConsoleColor.ivory,
+        )
+    }
+    Spacer(Modifier.height(8.dp))
+    Button(
+        onClick = onDone,
+        modifier = Modifier.fillMaxWidth().height(GAME_PRIMARY_HEIGHT),
+        size = ButtonDefaults.Max,
+        shape = RoundedCornerShape(18.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = ConsoleColor.brass,
+            contentColor = ConsoleColor.onBrass,
+        ),
+        contentPadding = PaddingValues(horizontal = 20.dp),
+    ) {
+        Glyph(GlyphKind.Play, Modifier.size(14.dp), color = ConsoleColor.onBrass)
+        Spacer(Modifier.width(12.dp))
+        Text(
+            text = "调整完成",
+            style = PicoTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.5.sp),
+            color = ConsoleColor.onBrass,
+        )
+    }
+    Spacer(Modifier.height(8.dp))
+    ExitButton(onExit, Modifier.fillMaxWidth().height(44.dp))
+    Spacer(Modifier.height(6.dp))
+    FootHint("完成后回到游戏面板,开始时设置锁定")
+}
+
+/** 调整模式里的设置页:和自由演奏的设置页同一套控件(音高标尺 / 线性度 / 明亮度)。 */
+@Composable
+private fun ColumnScope.AdjustSettingsPage(onBack: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().height(56.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ClickableSurface(
+            onClick = onBack,
+            modifier = Modifier.width(96.dp).height(56.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Glyph(GlyphKind.ChevronLeft, Modifier.size(13.dp), color = ConsoleColor.brass)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "返回",
+                    style = PicoTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = ConsoleColor.ivory,
+                    maxLines = 1,
+                )
+            }
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+            Eyebrow("ADJUST SETTINGS")
+            Spacer(Modifier.height(3.dp))
+            Text("设置", style = consoleTitleStyle(), color = ConsoleColor.ivory, maxLines = 1)
+        }
+    }
+
+    Spacer(Modifier.height(10.dp))
+    SwitchRow(
+        title = "音高标尺",
+        description = "右手连线上标出每个标准音的位置,按音级配色",
+        checked = ThereminSession.pitchRuler.value,
+    ) { ThereminSession.pitchRuler.value = it }
+
+    Spacer(Modifier.weight(1f))
+
+    Row(
+        modifier = Modifier.fillMaxWidth().height(18.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("调音", style = consoleSectionStyle(), color = ConsoleColor.ivory)
+        Spacer(Modifier.weight(1f))
+        Text("拖动即时生效", style = consoleCaptionStyle(), color = ConsoleColor.muted)
+    }
+    Spacer(Modifier.height(4.dp))
+    SliderRow(
+        label = "线性度",
+        value = ThereminSession.softening.value,
+        range = 0f..0.15f,
+        valueText = String.format(Locale.US, "%.0f cm", ThereminSession.softening.value * 100f),
+    ) { ThereminSession.softening.value = it }
+    SliderRow(
+        label = "明亮度",
+        value = ThereminSession.brightness.value,
+        range = 0f..3f,
+        valueText = String.format(Locale.US, "%.1f", ThereminSession.brightness.value),
+    ) { ThereminSession.brightness.value = it }
+
+    Spacer(Modifier.height(6.dp))
+    Text(
+        text = "退出调整模式后这些设置就锁定,下一局开始前还能再调",
+        style = consoleCaptionStyle(),
+        color = ConsoleColor.dim,
+        maxLines = 1,
+    )
+}
+
+/** 准备页的「调整模式」次级按钮:图标 + 主文字 + 副说明。 */
+@Composable
+private fun AdjustButton(onClick: () -> Unit, modifier: Modifier) {
+    Button(
+        onClick = onClick,
+        modifier = modifier,
+        size = ButtonDefaults.Max,
+        shape = RoundedCornerShape(14.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = ConsoleColor.surface,
+            contentColor = ConsoleColor.ivory,
+        ),
+        contentPadding = PaddingValues(horizontal = 14.dp),
+    ) {
+        Glyph(GlyphKind.Sliders, Modifier.size(14.dp), color = ConsoleColor.brass)
+        Spacer(Modifier.width(8.dp))
+        Column(verticalArrangement = Arrangement.Center) {
+            Text(
+                text = "调整模式",
+                style = PicoTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = ConsoleColor.ivory,
+                maxLines = 1,
+            )
+            Text(
+                text = "抓桌 · 加宽 · 设置",
+                style = PicoTheme.typography.labelSmall.copy(letterSpacing = 0.1.sp, fontSize = 11.sp),
+                color = ConsoleColor.muted,
+                maxLines = 1,
+            )
+        }
+    }
 }
 
 @Composable

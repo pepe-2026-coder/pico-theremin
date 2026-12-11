@@ -47,6 +47,15 @@ class ThereminSceneRefs {
     internal var unitMeshes: UnitMeshes? = null
     internal var rigMaterials: RigMaterials? = null
 
+    /**
+     * 前面板 POWER 开关:拨杆的转轴(桌面本地坐标,米)和拨杆父节点。
+     * 手部逻辑靠 [powerSwitchPivot] 判断捏合点有没有落在开关上。
+     */
+    var powerSwitchPivot: Vec3? = null
+    private var powerSwitchLever: Entity? = null
+    private var powerLamp: UnlitMaterial? = null
+    private var powerState: Boolean? = null
+
     // 上一次写入的值,用来跳过没有变化的小数帧,避免每帧分配和同步
     var rightMarkerAt: Vec3? = null
     var leftMarkerAt: Vec3? = null
@@ -74,6 +83,25 @@ class ThereminSceneRefs {
         tableTopMaterial?.setEmissiveColor(
             if (on) Color4(0.22f, 0.16f, 0.05f, 1f) else Color4(0f, 0f, 0f, 1f)
         )
+    }
+
+    /** 记录 POWER 开关的拨杆和指示灯(搭场景时调用一次)。 */
+    internal fun setPowerSwitch(lever: Entity, pivot: Vector3, lamp: UnlitMaterial?) {
+        powerSwitchLever = lever
+        powerSwitchPivot = Vec3(pivot.x, pivot.y, pivot.z)
+        powerLamp = lamp
+    }
+
+    /**
+     * 开关状态:ON 拨杆朝上、指示灯亮绿;OFF 拨杆朝下、指示灯灭。
+     * 只改拨杆一个四元数和灯的颜色;状态没变就直接跳过(每帧都会调用)。
+     */
+    fun setPower(on: Boolean) {
+        if (powerState == on) return
+        powerState = on
+        powerSwitchLever?.components[TransformComponent::class.java]
+            ?.setQuaternion(powerLeverQuaternion(on))
+        powerLamp?.setBaseColor(if (on) POWER_LAMP_ON else POWER_LAMP_OFF)
     }
 
     /** 当前乐器宽度倍数(1 = 原始宽度,见 [ThereminLayout.MIN_STRETCH])。 */
@@ -273,6 +301,23 @@ private const val UNIT_TORUS_INNER = 0.8f
 /** 把默认沿 +Y 的圆柱转到沿 X / 沿 Z(旋钮、天线横杆、插孔)。 */
 private val ALONG_X = Quat(Vector3(0f, 0f, 1f), (PI / 2.0).toFloat())
 private val ALONG_Z = Quat(Vector3(1f, 0f, 0f), (PI / 2.0).toFloat())
+
+/** 拨动开关的拨杆倾斜角(弧度):ON 朝上、OFF 朝下。 */
+private const val POWER_LEVER_TILT = 0.35f
+
+/** 电源指示灯的两种颜色:亮起的暖绿、断电时的暗绿(还留着一点,与整块面板的哑光一致)。 */
+private val POWER_LAMP_ON = Color4(0.25f, 1.0f, 0.45f, 1f)
+private val POWER_LAMP_OFF = Color4(0.09f, 0.13f, 0.10f, 1f)
+
+/**
+ * 拨杆从"垂直于面板(+Z)"转到 ON / OFF 的四元数。
+ * 拨杆本体挂在转轴父节点下、只沿局部 +Y 摆放,所以翻开关只需要改这一个四元数。
+ */
+private fun powerLeverQuaternion(on: Boolean): Quat {
+    val tilt = if (on) POWER_LEVER_TILT else -POWER_LEVER_TILT
+    return Quat(Vector3(1f, 0f, 0f), (PI / 2.0).toFloat() - tilt)
+}
+
 
 /** 机身圆角半径(米)。 */
 private const val BODY_RADIUS = 0.004f
@@ -734,22 +779,26 @@ private class RigBuilder(private val root: Entity, private val meshes: UnitMeshe
             Vector3(0.0034f, 0.0034f, 0.0024f),
         )
 
-        // 拨动开关:螺母(用圆柱近似)+ 向上翘起的拨杆
+        // 拨动开关:螺母(用圆柱近似)+ 可翻转的拨杆。
+        // 拨杆挂在"转轴"父节点下、本体用相对坐标:翻到 ON/OFF 只改转轴一个四元数(见 [ThereminSceneRefs.setPower])
         val switchX = center.x + SWITCH_X
         cylinder(m.chrome, Vector3(switchX, center.y, panelFace + 0.001f), 0.0055f, 0.002f, ALONG_Z)
-        val leverTilt = 0.35f
         val leverLength = 0.013f
+        val leverPivot = Vector3(switchX, center.y, panelFace + 0.002f)
+        val lever = group()
         part(
             meshes.cylinder,
             m.chrome,
-            Vector3(
-                switchX,
-                center.y + sin(leverTilt) * leverLength / 2f,
-                panelFace + 0.002f + cos(leverTilt) * leverLength / 2f,
-            ),
+            Vector3(0f, leverLength / 2f, 0f),
             Vector3(0.0016f, leverLength, 0.0016f),
-            Quat(Vector3(1f, 0f, 0f), (PI / 2.0).toFloat() - leverTilt),
+            parent = lever,
         )
+        lever.components[TransformComponent::class.java]?.apply {
+            setPosition(leverPivot)
+            setQuaternion(powerLeverQuaternion(on = true))
+        }
+        // 拨杆和指示灯记进 refs:开关状态由每帧逻辑统一写(场景、声音、灯只有一个状态源)
+        refs.setPowerSwitch(lever, leverPivot, m.led)
 
         // 背板:黑色面板 + 三个插孔(镀铬环 + 黑色孔)。跟着机身一起加宽
         val backFace = -bodyFace

@@ -8,6 +8,7 @@ import com.example.theremin.audio.NoteNames
 import com.example.theremin.audio.PitchRuler
 import com.example.theremin.audio.SongLibrary
 import com.example.theremin.audio.SongPerformance
+import com.example.theremin.audio.SwitchClickAudio
 import com.example.theremin.audio.Timbre
 import com.example.theremin.audio.ThereminCircuit
 import com.example.theremin.engine.AntennaGeometry
@@ -60,6 +61,10 @@ class ThereminSystem : System() {
     private val widthGesture = WidthGesture()
     private var stretching = false
 
+    // 前面板 POWER 开关:拇指+食指捏一下翻转(判定见 [SwitchGesture]);咔哒声走独立音频轨
+    private val switchGesture = SwitchGesture()
+    private val switchClick = SwitchClickAudio()
+
     /** 共享空间那台琴当前用的宽度,用来在演奏结束后把窗口里的琴跟上去。 */
     private var sharedStretch = Float.NaN
 
@@ -109,7 +114,7 @@ class ThereminSystem : System() {
         engine.circuit.topBeatHz = NoteNames.hzFromMidi(ThereminSession.highMidi.value)
         engine.synth.brightness = ThereminSession.brightness.value.toDouble()
         engine.synth.timbre = ThereminSession.timbre.value
-        engine.synth.muted = ThereminSession.muted.value
+        engine.synth.muted = ThereminSession.muted.value || !ThereminSession.powerOn.value
 
         val play = ThereminSession.stageOpen.value
         val playRefs = ThereminSession.playRefs
@@ -134,15 +139,26 @@ class ThereminSystem : System() {
         val data = if (provider != null && provider.state == DataProvider.State.STARTED) provider.latestData else null
 
         // 乐器加宽只发生在演奏的那台琴上(共享空间那台按保存的宽度建好就不再动)。
-        // 游戏模式里不抓桌、不捏边加宽:桌子在游戏中途被挪动或拉宽会打乱目标环和手感。
-        val gameMode = ThereminSession.gameMode.value
+        // 游戏模式里默认不抓桌、不捏边加宽:桌子在游戏中途被挪动或拉宽会打乱目标环和手感;
+        // 游戏面板进"调整模式"时放开,和自由演奏完全一样,退出调整模式就重新锁死。
+        val gameLocked = ThereminSession.gameMode.value && !ThereminSession.gameAdjusting.value
         engine.stretch = refs.stretch
-        val stretchingNow = if (play && !gameMode) updateStretch(refs, data) else endStretch(refs)
-
         val real = data?.let { realHands(root, it) }
+
+        // 前面板 POWER 开关:切换静音/发声,拨杆和指示灯跟着走。
+        // 捏着开关的时候手不算在演奏(不出声),也不抓桌、不加宽 —— 和捏边加宽是同一套规矩。
+        refs.setPower(ThereminSession.powerOn.value)
+        val switchHolding = if (play && real != null) {
+            updatePowerSwitch(refs, real)
+        } else {
+            switchGesture.reset()
+            false
+        }
+        val stretchingNow = if (play && !gameLocked && !switchHolding) updateStretch(refs, data) else endStretch(refs)
+
         val hands = when {
-            // 捏着琴边调宽的时候手不在演奏:不出声,也不显示手部标记
-            stretchingNow -> null
+            // 捏着琴边调宽、或正在拨开关的时候,手不在演奏:不出声,也不显示手部标记
+            stretchingNow || switchHolding -> null
             real != null -> real
             !play && ThereminSession.demoEnabled.value -> demoHands(time, engine, refs.stretch)
             else -> null
@@ -151,7 +167,7 @@ class ThereminSystem : System() {
         engine.setSounding(hands != null)
         pushScope(engine)
 
-        if (play && data != null && !gameMode && !stretchingNow) updateGrab(refs, data)
+        if (play && data != null && !gameLocked && !stretchingNow && !switchHolding) updateGrab(refs, data)
         // 共享空间里演示只出声:虚拟手的标记和测距线不放,免得挡面板
         updateVisuals(refs, engine, showHands = play)
 
@@ -305,6 +321,45 @@ class ThereminSystem : System() {
         refs.setStretchHighlight(false)
         PlayPlacement.saveStretch(refs.stretch)
         return false
+    }
+
+    /**
+     * 前面板 POWER 开关:拇指+食指在开关附近捏一下,翻一次。
+     *
+     * ON = 正常发声,OFF = 整台琴静音;每次翻动都放一声咔哒(见 [SwitchClickAudio],
+     * 它走独立的音频轨,所以琴静音时也听得到)。
+     * 返回这一帧手是不是正捏在开关上 —— 捏着的时候不算在演奏,也不抓桌、不加宽。
+     */
+    private fun updatePowerSwitch(
+        refs: ThereminSceneRefs,
+        hands: Pair<HandSkeleton?, HandSkeleton?>,
+    ): Boolean {
+        val pivot = refs.powerSwitchPivot
+        if (pivot == null) {
+            switchGesture.reset()
+            return false
+        }
+        val handsWithRatio = listOfNotNull(hands.first, hands.second).mapNotNull { hand ->
+            // 握拳是"抓桌",拇指和食指也会靠得很近,不能当成捏开关
+            if (hand.isFist()) return@mapNotNull null
+            val ratio = hand.pinchRatio() ?: return@mapNotNull null
+            ratio to hand
+        }
+        // 捏合比例取两只手里较小的那只(做"捏住/松开"的迟滞),
+        // 接触点取"捏着并且离开关最近"的那只:开关在面板中央偏左,通常就是左手。
+        val tightest = handsWithRatio.minOfOrNull { it.first }
+        val nearest = handsWithRatio
+            .filter { it.first <= HandModel.PINCH_START_RATIO }
+            .mapNotNull { it.second.pinchPoint() }
+            .minByOrNull { AntennaGeometry.distance(it, pivot) }
+        if (switchGesture.update(nearest, tightest, pivot)) {
+            val next = !ThereminSession.powerOn.value
+            // 状态只有一个写入点:放到主线程改,渲染线程和面板不会同时写
+            mainHandler.post { ThereminSession.powerOn.value = next }
+            switchClick.play(next)
+            Log.i(TAG, "power switch ${if (next) "ON" else "OFF"}")
+        }
+        return switchGesture.active
     }
 
     /** 加宽手势要的手部信息:掌心在**桌面坐标**里的位置 + 捏合比例。 */
@@ -585,10 +640,11 @@ class ThereminSystem : System() {
                 TAG,
                 String.format(
                     Locale.US,
-                    "source=%s timbre=%s beat=%.1fHz gain=%.2f pitch=%.3fm volume=%.3fm above=%b tracking=%s " +
+                    "source=%s timbre=%s power=%b beat=%.1fHz gain=%.2f pitch=%.3fm volume=%.3fm above=%b tracking=%s " +
                         "curl=%.2f/%.2f fist=%b/%b near=%b/%b grab=%b table=%s palmL=%s palmR=%s",
                     source,
                     ThereminSession.timbre.value.name,
+                    ThereminSession.powerOn.value,
                     telemetry.beatHz,
                     telemetry.volumeGain,
                     telemetry.pitchDistanceM,

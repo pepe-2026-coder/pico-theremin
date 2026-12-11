@@ -131,6 +131,7 @@ fun PlayStage() {
             ThereminSession.playRefs = null
             // 离开 Stage:游戏模式、快照和标记一起清掉,下次进控制台重新选
             ThereminSession.gameMode.value = false
+            ThereminSession.gameAdjusting.value = false
             ThereminSession.gameMarkers = null
             ThereminSession.gameCommand = null
             ThereminSession.gameHud.value = null
@@ -148,14 +149,20 @@ fun PlayStage() {
                     AttachmentPanel(ThereminSession.GAME_PANEL_ID, size = hudSize) {
                         GamePanel(
                             hud = ThereminSession.gameHud.value ?: fallbackGameHud(),
+                            adjusting = ThereminSession.gameAdjusting.value,
                             onStart = { ThereminSession.gameCommand = GameCommand.Start },
                             onRestart = { ThereminSession.gameCommand = GameCommand.Restart },
                             onExit = { ThereminSession.stopRequested.value = true },
                             onDifficulty = { ThereminSession.gameCommand = GameCommand.SetDifficulty(it) },
+                            onAdjustStart = { ThereminSession.gameAdjusting.value = true },
+                            onAdjustDone = { ThereminSession.gameAdjusting.value = false },
                         )
                     }
                     AttachmentPanel(ThereminSession.LANE_PANEL_ID, size = laneSize) {
-                        PitchLaneBoard(ThereminSession.gameLane.value ?: GameLaneFrame.from(null, null, 0f))
+                        PitchLaneBoard(
+                            frame = ThereminSession.gameLane.value ?: GameLaneFrame.from(null, null, 0f),
+                            adjusting = ThereminSession.gameAdjusting.value,
+                        )
                     }
                 } else {
                     AttachmentPanel(ThereminSession.PLAY_HUD_PANEL_ID, size = hudSize) {

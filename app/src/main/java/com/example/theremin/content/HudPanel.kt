@@ -873,9 +873,9 @@ private fun DemoSwitchRow(demo: Boolean, onDemoChange: (Boolean) -> Unit) {
     )
 }
 
-/** 一行开关:标题 + 一行解释,右侧是开关。自动演示和音高标尺共用。 */
+/** 一行开关:标题 + 一行解释,右侧是开关。自动演示、音高标尺和游戏调整模式共用。 */
 @Composable
-private fun SwitchRow(
+internal fun SwitchRow(
     title: String,
     description: String,
     checked: Boolean,
@@ -970,9 +970,9 @@ private fun NoteField(
     }
 }
 
-/** 一行滑块:左边标签,中间滑轨,右边当前值。 */
+/** 一行滑块:左边标签,中间滑轨,右边当前值。调音滑块和游戏调整模式共用。 */
 @Composable
-private fun SliderRow(
+internal fun SliderRow(
     label: String,
     value: Float,
     range: ClosedFloatingPointRange<Float>,

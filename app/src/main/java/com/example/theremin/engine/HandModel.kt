@@ -63,6 +63,13 @@ object HandModel {
 
     /** 松手阈值:已经在抓取时,比例回到这个值以上才算松开(比握拳阈值宽松,防止抖动)。 */
     const val FIST_RELEASE_RATIO = 1.05f
+
+    /**
+     * 捏合判定:拇指尖到食指尖的距离占掌宽的比例小于它是捏住,回到更大的值才算松开。
+     * 加宽手势和前面板上的 POWER 拨动开关共用这一套阈值。
+     */
+    const val PINCH_START_RATIO = 0.45f
+    const val PINCH_RELEASE_RATIO = 0.60f
 }
 
 /**
@@ -108,6 +115,20 @@ class HandSkeleton(val points: Map<Joint, Vec3>) {
         val palmWidth = AntennaGeometry.distance(indexKnuckle, littleKnuckle)
         if (palmWidth < 1e-4f) return null
         return AntennaGeometry.distance(thumbTip, indexTip) / palmWidth
+    }
+
+    /**
+     * 捏住时的"接触点":拇指尖与食指尖的中点。
+     * 面板上的开关靠它判断手捏在哪个零件上;关节缺失时返回 null。
+     */
+    fun pinchPoint(): Vec3? {
+        val thumb = points[Joint.THUMB_TIP] ?: return null
+        val index = points[Joint.INDEX_TIP] ?: return null
+        return Vec3(
+            (thumb.x + index.x) / 2f,
+            (thumb.y + index.y) / 2f,
+            (thumb.z + index.z) / 2f,
+        )
     }
 
     /** 手上离线段 ab 最近的部位。返回 (线段上的点, 手上的点);没有关节时返回 null。 */
