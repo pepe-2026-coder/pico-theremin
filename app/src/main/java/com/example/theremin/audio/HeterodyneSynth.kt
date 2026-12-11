@@ -39,6 +39,13 @@ class HeterodyneSynth(
     @Volatile
     var rangeGate: Double = 1.0
 
+    /**
+     * 音量门限(0..1):左手在音量环正上方时为 1;不在环上方(在侧面)或没有左手时为 0,直接静音。
+     * 和 [rangeGate] 一样做几毫秒的淡入淡出,避免突然出声或静音时的爆音。
+     */
+    @Volatile
+    var volumeGate: Double = 1.0
+
     /** 手部距离的一阶平滑时间常数(秒)。手部追踪有抖动,取 15 ms。 */
     @Volatile
     var smoothingSeconds: Double = DEFAULT_SMOOTHING_SECONDS
@@ -77,7 +84,9 @@ class HeterodyneSynth(
     private var volumeM = 0.0
     private var primed = false
     private var lastGate = 0.0
+    private var lastVolumeGate = 1.0
     private var gateSmoothed = 0.0
+    private var volumeGateSmoothed = 0.0
 
     /**
      * 渲染 [count] 帧 16 位单声道 PCM。
@@ -87,14 +96,17 @@ class HeterodyneSynth(
         val targetPitch = sanitize(targetPitchDistanceM)
         val targetVolume = sanitize(targetVolumeDistanceM)
         val gate = rangeGate.coerceIn(0.0, 1.0)
-        if (!primed || lastGate <= 0.0) {
+        val volumeGate = volumeGate.coerceIn(0.0, 1.0)
+        if (!primed || lastGate <= 0.0 || lastVolumeGate <= 0.0) {
             // 上一帧是静音(或第一次渲染):距离直接对齐到目标,重新进入范围时没有滑音
             pitchM = targetPitch
             volumeM = targetVolume
             primed = true
             if (lastGate <= 0.0) gateSmoothed = 0.0
+            if (lastVolumeGate <= 0.0) volumeGateSmoothed = 0.0
         }
         lastGate = gate
+        lastVolumeGate = volumeGate
         val k = smoothingCoefficient
         val gain = if (muted) 0.0 else masterGain.coerceIn(0.0, 1.0)
 
@@ -106,10 +118,11 @@ class HeterodyneSynth(
                 pitchM += k * (targetPitch - pitchM)
                 volumeM += k * (targetVolume - volumeM)
                 gateSmoothed += gateCoefficient * (gate - gateSmoothed)
+                volumeGateSmoothed += gateCoefficient * (volumeGate - volumeGateSmoothed)
             }
             val beat = circuit.beatHz(pitchM)
             val audible = ((beat - SILENCE_BELOW_HZ) / (SILENCE_ABOVE_HZ - SILENCE_BELOW_HZ)).coerceIn(0.0, 1.0)
-            val level = gain * circuit.volumeGain(volumeM) * audible
+            val level = gain * circuit.volumeGain(volumeM) * audible * volumeGateSmoothed
             voice.render(out, offset + i, n, beat, level, gateSmoothed)
             i += n
         }

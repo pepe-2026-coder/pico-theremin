@@ -86,4 +86,36 @@ class PitchRulerTest {
     fun `an empty range has no marks`() {
         assertTrue(PitchRuler.marks(circuit, 60, 59).isEmpty())
     }
+
+    @Test
+    fun `pitch class is the position inside the octave`() {
+        assertEquals(0, PitchRuler.pitchClass(60))
+        assertEquals(1, PitchRuler.pitchClass(61))
+        assertEquals(11, PitchRuler.pitchClass(59))
+        assertEquals(0, PitchRuler.pitchClass(84))
+        // 负数也落在 0…11 里
+        assertEquals(9, PitchRuler.pitchClass(-3))
+        assertEquals(9, PitchRuler.pitchClass(33))
+    }
+
+    @Test
+    fun `every pitch class fits in its tick pool`() {
+        // 界面上能选的每个音域都试一遍:音域最宽 64 个半音,同一音级的刻度最多 6 根,
+        // 所以场景里给每个音级准备 6 个刻度实体就永远够用(见 [PitchRuler.MARKS_PER_PITCH_CLASS])。
+        for (low in PitchRange.MIN_LOW_MIDI..PitchRange.MAX_LOW_MIDI) {
+            for (high in PitchRange.MIN_HIGH_MIDI..PitchRange.MAX_HIGH_MIDI) {
+                if (high - low < PitchRange.MIN_SPAN_SEMITONES) continue
+                val counts = IntArray(PitchRuler.PITCH_CLASS_COUNT)
+                PitchRuler.marks(circuit, low, high).forEach {
+                    counts[PitchRuler.pitchClass(it.midi)]++
+                }
+                counts.forEachIndexed { pitchClass, count ->
+                    assertTrue(
+                        "range $low–$high: pitch class $pitchClass needs $count ticks",
+                        count <= PitchRuler.MARKS_PER_PITCH_CLASS,
+                    )
+                }
+            }
+        }
+    }
 }

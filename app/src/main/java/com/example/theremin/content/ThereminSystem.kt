@@ -56,6 +56,13 @@ class ThereminSystem : System() {
     private var nextLogAt = 0f
     private var loggedThread = false
 
+    // 加宽状态(双手捏住琴的两侧往外拉)
+    private val widthGesture = WidthGesture()
+    private var stretching = false
+
+    /** 共享空间那台琴当前用的宽度,用来在演奏结束后把窗口里的琴跟上去。 */
+    private var sharedStretch = Float.NaN
+
     // 抓桌状态
     private var grabbing = false
     private var grabMid = Vector3.ZERO
@@ -114,19 +121,35 @@ class ThereminSystem : System() {
         val sharedRoot = sharedRefs?.root
         if (sharedRoot != null && sharedRoot.enabled == play) sharedRoot.enabled = !play
 
+        // 共享窗口那台是启动时建好的,不会跟着重建:从演奏回来时把它的宽度调成刚保存的
+        if (!play) {
+            val savedStretch = PlayPlacement.loadStretch()
+            if (savedStretch != sharedStretch) {
+                sharedStretch = savedStretch
+                refs.setInstrumentStretch(savedStretch)
+            }
+        }
+
         val provider = ThereminSession.handTrackingProvider
         val data = if (provider != null && provider.state == DataProvider.State.STARTED) provider.latestData else null
+
+        // 乐器加宽只发生在演奏的那台琴上(共享空间那台按保存的宽度建好就不再动)
+        engine.stretch = refs.stretch
+        val stretchingNow = if (play) updateStretch(refs, data) else endStretch(refs)
+
         val real = data?.let { realHands(root, it) }
         val hands = when {
+            // 捏着琴边调宽的时候手不在演奏:不出声,也不显示手部标记
+            stretchingNow -> null
             real != null -> real
-            !play && ThereminSession.demoEnabled.value -> demoHands(time, engine)
+            !play && ThereminSession.demoEnabled.value -> demoHands(time, engine, refs.stretch)
             else -> null
         }
         engine.updateHands(hands?.first, hands?.second)
         engine.setSounding(hands != null)
         pushScope(engine)
 
-        if (play && data != null) updateGrab(refs, data)
+        if (play && data != null && !stretchingNow) updateGrab(refs, data)
         // 共享空间里演示只出声:虚拟手的标记和测距线不放,免得挡面板
         updateVisuals(refs, engine, showHands = play)
 
@@ -146,7 +169,8 @@ class ThereminSystem : System() {
         val hz = if (distance.isFinite()) circuit.beatHz(distance.toDouble()) else Double.NaN
         val sounding = hz.isFinite() && hz > MIN_SCOPE_HZ && distance <= circuit.pitchFarM
         val midi = if (sounding) NoteNames.midiFromHz(hz).toFloat() else Float.NaN
-        val gain = if (engine.volumeDistanceM.isFinite()) {
+        // 左手不在音量环上方时音量环不工作,面板上的音量柱按 0 画
+        val gain = if (engine.volumeActive && engine.volumeDistanceM.isFinite()) {
             circuit.volumeGain(engine.volumeDistanceM.toDouble())
         } else {
             0.0
@@ -186,11 +210,16 @@ class ThereminSystem : System() {
 
     /**
      * 虚拟手演示:放曲库里当前选中的那首(见 [SongLibrary]),循环播放。
-     * 右手在音高之间平滑移动,所以是特雷门琴特有的滑音;左手在音量环上方上下移动,
+     * 右手在音高之间平滑移动,所以是特雷门琴特有的滑音;左手在音量环正上方上下移动,
+     * 抬起的高度就是音量(环面处静音,抬起 30 cm 满音量),
      * 每个音开头快速抬起(音头),随后回落,所以音量一直在变(规则见 [SongPhrasing])。
      * 曲子的调跟着当前音域自动平移;换了曲子就从头开始放,换音色不打断。
      */
-    private fun demoHands(now: Float, engine: ThereminEngine): Pair<HandSkeleton, HandSkeleton>? {
+    private fun demoHands(
+        now: Float,
+        engine: ThereminEngine,
+        stretch: Float,
+    ): Pair<HandSkeleton, HandSkeleton>? {
         val song = SongLibrary.select(ThereminSession.songs.value, ThereminSession.songId.value) ?: return null
         val circuit = engine.circuit
         val performance = demo?.takeIf { it.circuit === circuit } ?: SongPerformance(circuit).also { demo = it }
@@ -216,16 +245,77 @@ class ThereminSystem : System() {
         performance.update(song, demoLow, demoHigh)
         // 虚拟手和音高天线在同一深度、同一高度,这样手到天线的距离正好等于 distance,音才准
         val distance = performance.pitchDistanceAt(t)
-        val rodMidY = (ThereminLayout.pitchRodBase.y + ThereminLayout.pitchRodTop.y) / 2f
-        val right = Vec3(ThereminLayout.pitchRodBase.x + distance, rodMidY, 0f)
-        // 左手在音量环的正上方:抬起的高度就是手到环的距离
+        val rodBase = ThereminLayout.pitchRodBaseAt(stretch)
+        val rodTop = ThereminLayout.pitchRodTopAt(stretch)
+        val rodMidY = (rodBase.y + rodTop.y) / 2f
+        val right = Vec3(rodBase.x + distance, rodMidY, 0f)
+        // 左手在音量环边缘的正上方:环面以上的高度就是音量,连线和环面垂直
         val volumeHeight = performance.volumeDistanceAt(t)
+        val loopCenter = ThereminLayout.volumeLoopCenterAt(stretch)
         val left = Vec3(
-            ThereminLayout.volumeLoopCenter.x + ThereminLayout.volumeLoopRadius,
-            ThereminLayout.volumeLoopCenter.y + volumeHeight,
+            loopCenter.x + ThereminLayout.volumeLoopRadius,
+            loopCenter.y + volumeHeight,
             0f,
         )
         return HandSkeleton.single(right) to HandSkeleton.single(left)
+    }
+
+    /**
+     * 双手捏住乐器左右两侧的边往外拉 → 琴变宽;往中间捏 → 变窄,最窄就是原来那台。
+     *
+     * 返回这一帧是不是正在加宽。加宽期间手不算在演奏(不出声),也不抓桌 ——
+     * 捏是拇指和食指,抓桌是握拳,两种手势不会同时成立。
+     */
+    private fun updateStretch(refs: ThereminSceneRefs, data: HandTrackingData?): Boolean {
+        val root = refs.root ?: return endStretch(refs)
+        val left = data?.left?.let { widthHand(root, it) }
+        val right = data?.right?.let { widthHand(root, it) }
+        val before = refs.stretch
+        val gestureActive = widthGesture.active
+        val next = widthGesture.update(
+            left = left,
+            right = right,
+            stretch = before,
+            halfWidth = refs.cabinetHalfWidth(),
+            grabbingTable = grabbing,
+        )
+        if (widthGesture.active) {
+            if (next != before) refs.setInstrumentStretch(next)
+            if (!gestureActive) {
+                refs.setStretchHighlight(true)
+                Log.i(TAG, "stretch start at x${"%.2f".format(Locale.US, before)}")
+            }
+        } else if (gestureActive) {
+            refs.setStretchHighlight(false)
+            // 松手就把这次调好的宽度记住,下次打开直接是这个宽度
+            PlayPlacement.saveStretch(refs.stretch)
+            Log.i(TAG, "stretch end at x${"%.2f".format(Locale.US, refs.stretch)}")
+        }
+        stretching = widthGesture.active
+        return stretching
+    }
+
+    /** 离开演奏(结束演奏、或手部追踪断了)时把加宽手势收干净,别让下一次进来接着算。 */
+    private fun endStretch(refs: ThereminSceneRefs): Boolean {
+        if (!widthGesture.active && !stretching) return false
+        widthGesture.reset()
+        stretching = false
+        refs.setStretchHighlight(false)
+        PlayPlacement.saveStretch(refs.stretch)
+        return false
+    }
+
+    /** 加宽手势要的手部信息:掌心在**桌面坐标**里的位置 + 捏合比例。 */
+    private fun widthHand(root: Entity, pose: HandPose): WidthHand? {
+        val skeleton = HandSkeleton(
+            jointMap(pose) { position ->
+                val local = root.convertPositionFrom(position, null)
+                Vec3(local.x, local.y, local.z)
+            },
+        )
+        val palm = skeleton.palm ?: return null
+        val pinch = skeleton.pinchRatio() ?: return null
+        return WidthHand(palm, pinch)
     }
 
     /**
@@ -277,8 +367,9 @@ class ThereminSystem : System() {
                 )
                 grabAngle = atan2(rightPalm.z - leftPalm.z, rightPalm.x - leftPalm.x)
                 grabRigPosition = table
-                // 桌子可能恢复成了上次调好的角度,所以从当前朝向起算,不要假设是 0
-                grabRigYaw = transform.quaternion.toEulerAngles().yaw
+                // 桌子可能恢复成了上次调好的角度,所以从当前朝向起算,不要假设是 0。
+                // 这里必须用 yawRadians:SDK 的 EulerAngles 是度,直接当弧度用会让桌子一抓就跳角度。
+                grabRigYaw = yawRadians(transform.quaternion)
                 refs.setGrabHighlight(true)
                 Log.i(TAG, "grab start at y=${table.y} z=${table.z} yaw=$grabRigYaw")
             }
@@ -295,10 +386,10 @@ class ThereminSystem : System() {
             (grabRigPosition.z + midZ - grabMid.z)
                 .coerceIn(-PlayPlacement.MAX_DISTANCE_M, -PlayPlacement.MIN_DISTANCE_M),
         )
-        var delta = atan2(rightPalm.z - leftPalm.z, rightPalm.x - leftPalm.x) - grabAngle
-        while (delta > PI.toFloat()) delta -= 2f * PI.toFloat()
-        while (delta < -PI.toFloat()) delta += 2f * PI.toFloat()
-        val yaw = grabRigYaw - delta
+        // 两手连线转了多少,桌子就跟着转多少(方向见 README:两手一前一后错开)。
+        // 只有真的"拧"了才转,而且抓住的那一刻一定不转 —— 见 [grabYaw]。
+        val handAngle = atan2(rightPalm.z - leftPalm.z, rightPalm.x - leftPalm.x)
+        val yaw = grabYaw(grabRigYaw, grabAngle, handAngle)
 
         transform.setPosition(newPosition)
         transform.setQuaternion(Quat(Vector3(0f, 1f, 0f), yaw))
@@ -328,11 +419,13 @@ class ThereminSystem : System() {
 
     private fun updateVisuals(refs: ThereminSceneRefs, engine: ThereminEngine, showHands: Boolean) {
         val pitchPoint = if (showHands) engine.pitchHandPoint else null
+        // 左手不在音量环上方时标记照样显示(看得出偏到哪了),但测距连线收起来
         val volumePoint = if (showHands) engine.volumeHandPoint else null
+        val volumeLineEnd = if (showHands && engine.volumeActive) engine.volumeHandPoint else null
         refs.rightMarkerAt = placeMarker(refs.rightMarker, pitchPoint, refs.rightMarkerAt)
         refs.leftMarkerAt = placeMarker(refs.leftMarker, volumePoint, refs.leftMarkerAt)
         refs.pitchLineKey = placeLine(refs.pitchLine, pitchPoint, engine.pitchContact, refs.pitchLineKey)
-        refs.volumeLineKey = placeLine(refs.volumeLine, volumePoint, engine.volumeContact, refs.volumeLineKey)
+        refs.volumeLineKey = placeLine(refs.volumeLine, volumeLineEnd, engine.volumeContact, refs.volumeLineKey)
         updatePitchRuler(refs, engine, showHands)
     }
 
@@ -490,7 +583,7 @@ class ThereminSystem : System() {
                 TAG,
                 String.format(
                     Locale.US,
-                    "source=%s timbre=%s beat=%.1fHz gain=%.2f pitch=%.3fm volume=%.3fm tracking=%s " +
+                    "source=%s timbre=%s beat=%.1fHz gain=%.2f pitch=%.3fm volume=%.3fm above=%b tracking=%s " +
                         "curl=%.2f/%.2f fist=%b/%b near=%b/%b grab=%b table=%s palmL=%s palmR=%s",
                     source,
                     ThereminSession.timbre.value.name,
@@ -498,6 +591,7 @@ class ThereminSystem : System() {
                     telemetry.volumeGain,
                     telemetry.pitchDistanceM,
                     telemetry.volumeDistanceM,
+                    telemetry.volumeInRange,
                     status,
                     leftCurl,
                     rightCurl,

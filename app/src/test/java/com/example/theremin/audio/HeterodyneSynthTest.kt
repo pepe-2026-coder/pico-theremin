@@ -116,6 +116,26 @@ class HeterodyneSynthTest {
     }
 
     @Test
+    fun `closed volume gate is silent until the hand is above the loop`() {
+        val pitch = circuit.distanceForBeatHz(440.0)
+        val synth = HeterodyneSynth(circuit, sampleRate)
+        synth.masterGain = 1.0
+        synth.targetPitchDistanceM = pitch
+        synth.targetVolumeDistanceM = circuit.volumeFarM
+        // 左手不在音量环上方:门限关到 0,哪怕音高一直在跟手也要静音
+        synth.volumeGate = 0.0
+        val silent = ShortArray(4800)
+        synth.render(silent)
+        assertTrue(silent.all { it == 0.toShort() })
+
+        // 手移到环上方:门限打开,几毫秒内出声
+        synth.volumeGate = 1.0
+        val audible = ShortArray(2400)
+        synth.render(audible)
+        assertTrue(audible.any { it != 0.toShort() })
+    }
+
+    @Test
     fun `mute silences the output`() {
         val synth = HeterodyneSynth(circuit, sampleRate)
         synth.targetPitchDistanceM = circuit.distanceForBeatHz(440.0)

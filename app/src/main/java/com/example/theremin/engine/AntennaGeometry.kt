@@ -20,10 +20,16 @@ object ThereminLayout {
     val pitchRodBase = Vec3(0.24f, 0.10f, 0f)
     val pitchRodTop = Vec3(0.24f, 0.60f, 0f)
 
-    /** 音量天线:左侧水平伸出的金属环。 */
+    /** 音量天线:左侧水平伸出的金属环。手只在环的正上方才算数(见 [HandSkeleton.closestAboveRing])。 */
     val volumeLoopCenter = Vec3(-0.33f, 0.10f, 0f)
     val volumeLoopRadius = 0.065f
     val volumeLoopNormal = Vec3(0f, 1f, 0f)
+
+    /**
+     * 手在环的"正上方"允许的水平余量(米):水平投影落在环孔半径 + 这个余量以内才算在环上方。
+     * 环半径 6.5 cm,加上 6 cm 的余量,手在环边上晃一点也还认;再往外就是"在侧面",不发声。
+     */
+    const val VOLUME_APERTURE_MARGIN_M = 0.06f
 
     /** 小桌:桌面、立柱、底座。立柱长度随桌面高度伸缩,始终落在地面上。 */
     val tableTopSize = Vec3(0.80f, 0.03f, 0.40f)
@@ -35,11 +41,60 @@ object ThereminLayout {
     /** 手离特雷门琴中心超过这个距离就不显示手部标记(米)。 */
     const val HAND_VISIBLE_RANGE_M = 0.9f
 
-    /** 手部标记的半径(米):标出"手上离天线最近的点"。 */
-    const val MARKER_RADIUS = 0.010f
+    /**
+     * 手部标记的半径(米):标出"手上离天线最近的点"。
+     * 只比标尺刻度粗一点 —— 太大就把连线上的刻度盖住,没法对准了。
+     */
+    const val MARKER_RADIUS = 0.005f
 
     /** 测距连线的粗细(米)。 */
     const val LINE_RADIUS = 0.0012f
+
+    /**
+     * 乐器宽度倍数。1 就是现在这台琴的宽度 —— 它是最窄,不能再窄。
+     *
+     * 加宽只把两根天线和机箱沿 X 往外拉开(见 [pitchRodBaseAt] 等),杆、环、旋钮本身的
+     * 尺寸和形状都不变;演奏手感上的效果是:两只手可以站得更开,音高/音量的
+     * "距离 → 声音"对应关系不变。
+     */
+    const val MIN_STRETCH = 1f
+    const val MAX_STRETCH = 1.45f
+
+    fun clampStretch(value: Float): Float =
+        if (!value.isFinite()) MIN_STRETCH else value.coerceIn(MIN_STRETCH, MAX_STRETCH)
+
+    /** 机箱在乐器本地坐标里的半宽(米),随加宽倍数变化。 */
+    fun cabinetHalfWidth(stretch: Float): Float = cabinetSize.x / 2f * stretch
+
+    /** 音高天线离机箱右边沿的固定距离(米):天线装在机箱上,加宽时跟着机箱边一起走。 */
+    val pitchRodEdgeInset: Float get() = cabinetHalfWidth(1f) - pitchRodBase.x
+
+    /** 音量环中心离机箱左边沿的固定距离(米),同理跟着机箱边走。 */
+    val volumeLoopEdgeOffset: Float get() = -volumeLoopCenter.x - cabinetHalfWidth(1f)
+
+    /**
+     * 加宽 [stretch] 倍之后的天线位置。
+     *
+     * 两根天线都装在机箱侧板上,所以它们离机箱边沿的距离是固定的:机箱一宽,天线跟着边沿往外,
+     * 不会出现"天线飘在半空、和机箱脱开"。Y/Z 不动,杆和环自己也不变形。
+     */
+    fun pitchRodBaseAt(stretch: Float): Vec3 = Vec3(
+        cabinetHalfWidth(stretch) - pitchRodEdgeInset,
+        pitchRodBase.y,
+        pitchRodBase.z,
+    )
+
+    fun pitchRodTopAt(stretch: Float): Vec3 = Vec3(
+        cabinetHalfWidth(stretch) - pitchRodEdgeInset,
+        pitchRodTop.y,
+        pitchRodTop.z,
+    )
+
+    fun volumeLoopCenterAt(stretch: Float): Vec3 = Vec3(
+        -(cabinetHalfWidth(stretch) + volumeLoopEdgeOffset),
+        volumeLoopCenter.y,
+        volumeLoopCenter.z,
+    )
 }
 
 object AntennaGeometry {
@@ -49,6 +104,10 @@ object AntennaGeometry {
         val dz = p.z - q.z
         return sqrt(dx * dx + dy * dy + dz * dz)
     }
+
+    /** 点 [p] 在圆环平面之上(沿 [normal] 方向)的高度(米);在平面下方为负。 */
+    fun heightAbovePlane(p: Vec3, center: Vec3, normal: Vec3): Float =
+        (p.x - center.x) * normal.x + (p.y - center.y) * normal.y + (p.z - center.z) * normal.z
 
     /** 线段 ab 上离 p 最近的点。 */
     fun closestOnSegment(p: Vec3, a: Vec3, b: Vec3): Vec3 {

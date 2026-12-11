@@ -1,5 +1,7 @@
 package com.example.theremin.content
 
+import com.pico.spatial.core.math.Quat
+import com.pico.spatial.core.math.Vector3
 import kotlin.math.PI
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -69,5 +71,57 @@ class PlayPlacementTest {
         assertNull(parseTablePose("1,2,3,4,5"))
         assertNull(parseTablePose("a,2,3,4"))
         assertNull(parseTablePose("1,NaN,3,4"))
+    }
+
+    /**
+     * 四元数取出来的朝向必须还是弧度:SDK 的 EulerAngles 是度,
+     * 曾经直接当弧度用,结果每抓一次桌就跳一个角度。
+     */
+    @Test
+    fun quaternionYawIsReadBackInRadians() {
+        for (yaw in listOf(0f, 0.3f, 1f, 2.4f, -0.7f, -2.6f)) {
+            val quaternion = Quat(Vector3(0f, 1f, 0f), yaw)
+            assertEquals(yaw, yawRadians(quaternion), 1e-3f)
+        }
+    }
+
+    /** 抓住的那一刻角度没变,桌子就不该转 —— 这正是"每次抓都自动转个角度"的反例。 */
+    @Test
+    fun grabbingDoesNotRotateTheTable() {
+        for (rigYaw in listOf(0f, 0.4f, -1.1f, 2.9f)) {
+            for (angle in listOf(-pi + 0.1f, -0.8f, 0f, 1.2f, pi - 0.1f)) {
+                assertEquals(rigYaw, grabYaw(rigYaw, angle, angle), 1e-5f)
+            }
+        }
+    }
+
+    /** 拧过死区之后,桌子按"拧了多少"连续地转,来回拧回原位也回原位。 */
+    @Test
+    fun twistingBeyondTheDeadzoneRotatesTheTable() {
+        val twist = 0.5f
+        val rotated = grabYaw(0f, 0.2f, 0.2f + twist)
+        assertEquals(-(twist - GRAB_ROTATE_DEADZONE_RAD), rotated, 1e-5f)
+        // 反方向拧:角度对称
+        assertEquals(-rotated, grabYaw(0f, 0.2f, 0.2f - twist), 1e-5f)
+        // 拧回抓取时的角度:回到抓取时的朝向
+        assertEquals(0f, grabYaw(0f, 0.2f, 0.2f), 1e-5f)
+    }
+
+    /** 死区以内(手抖、抬高度时连线漂几度)桌子不动。 */
+    @Test
+    fun smallTwistInsideDeadzoneIsIgnored() {
+        val rigYaw = 0.7f
+        val jitter = GRAB_ROTATE_DEADZONE_RAD * 0.9f
+        assertEquals(rigYaw, grabYaw(rigYaw, 0.1f, 0.1f + jitter), 1e-5f)
+        assertEquals(rigYaw, grabYaw(rigYaw, 0.1f, 0.1f - jitter), 1e-5f)
+    }
+
+    /** 两手连线的角度跨过 ±π 时只差一点点,桌子不该被带着转半圈。 */
+    @Test
+    fun angleWrapDoesNotSpinTheTable() {
+        val rigYaw = 0.25f
+        val grabAngle = pi - 0.02f
+        val handAngle = -pi + 0.02f
+        assertEquals(rigYaw, grabYaw(rigYaw, grabAngle, handAngle), 1e-4f)
     }
 }

@@ -424,7 +424,7 @@ private fun SettingsPage(onBack: () -> Unit) {
 
         Spacer(Modifier.height(8.dp))
         Text(
-            text = "拖动滑块即时生效 · 远近决定音高,左手开合决定音量",
+            text = "拖动滑块即时生效 · 远近决定音高,左手在环上方的高度决定音量",
             style = consoleCaptionStyle(),
             color = ConsoleColor.muted,
             maxLines = 1,
@@ -712,7 +712,7 @@ private fun PlaySettingsPage(onBack: () -> Unit) {
         Spacer(Modifier.height(6.dp))
         SwitchRow(
             title = "音高标尺",
-            description = "右手连线上标出每个标准音的位置",
+            description = "右手连线上标出每个标准音的位置,按音级配色",
             checked = ThereminSession.pitchRuler.value,
         ) { ThereminSession.pitchRuler.value = it }
 
@@ -742,7 +742,7 @@ private fun PlaySettingsPage(onBack: () -> Unit) {
 
         Spacer(Modifier.height(8.dp))
         Text(
-            text = "标尺按当前音域和线性度换算 · C 的刻度最长",
+            text = "标尺按音域和线性度换算 · 每个音级一种颜色",
             style = consoleCaptionStyle(),
             color = ConsoleColor.dim,
             maxLines = 1,

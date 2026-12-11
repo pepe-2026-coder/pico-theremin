@@ -28,6 +28,15 @@ object PitchRuler {
      */
     const val MAX_MARKS = 64
 
+    /** 一个八度里的音级数(C…B)。标尺给每个音级一种颜色,方便一眼认出是哪个音。 */
+    const val PITCH_CLASS_COUNT = 12
+
+    /**
+     * 每个音级最多几根刻度。音域最多 64 个半音、而且是连续的一段,
+     * 同一音级在 64 个连续半音里最多出现 6 次,所以每个音级的实体池按 6 个准备就够。
+     */
+    const val MARKS_PER_PITCH_CLASS = 6
+
     /**
      * 相邻两格至少隔这么远(米)。音域越宽,靠近天线那一头越挤;
      * 挤到 4 毫米以内时只保留 C(八度),其余半音去掉,免得糊成一片。
@@ -62,6 +71,9 @@ object PitchRuler {
         return if (kept.size > MAX_MARKS) kept.take(MAX_MARKS) else kept
     }
 
+    /** 这个音是八度里的第几级:0 = C,1 = C#,……,11 = B。同一个音级跨八度同色。 */
+    fun pitchClass(midi: Int): Int = ((midi % PITCH_CLASS_COUNT) + PITCH_CLASS_COUNT) % PITCH_CLASS_COUNT
+
     /** 这个音是不是 C(每个八度的第一格)。 */
-    fun isOctaveMark(midi: Int): Boolean = ((midi % 12) + 12) % 12 == 0
+    fun isOctaveMark(midi: Int): Boolean = pitchClass(midi) == 0
 }

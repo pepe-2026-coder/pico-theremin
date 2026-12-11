@@ -115,6 +115,57 @@ class HandModelTest {
     }
 
     @Test
+    fun `volume antenna only senses the hand from above`() {
+        val center = Vec3(0f, 0f, 0f)
+        val normal = Vec3(0f, 1f, 0f)
+        val radius = 0.065f
+        val margin = 0.06f
+
+        // 环心正上方 12 cm:认,量到的高度就是 12 cm,环上的点是环边
+        val (ringPoint, handPoint) = HandSkeleton.single(Vec3(0f, 0.12f, 0f))
+            .closestAboveRing(center, normal, radius, margin)!!
+        assertEquals(0.12f, AntennaGeometry.heightAbovePlane(handPoint, center, normal), 1e-6f)
+        assertEquals(radius, AntennaGeometry.distance(ringPoint, center), 1e-5f)
+
+        // 环的侧面、和环一样高:从旁边靠近不算"在环上方"
+        assertEquals(
+            null,
+            HandSkeleton.single(Vec3(0.18f, 0f, 0f)).closestAboveRing(center, normal, radius, margin),
+        )
+        // 环面以下:不是从上方靠近
+        assertEquals(
+            null,
+            HandSkeleton.single(Vec3(0f, -0.05f, 0f)).closestAboveRing(center, normal, radius, margin),
+        )
+        // 正上方、但水平方向偏出环孔(半径 + 余量)之外
+        assertEquals(
+            null,
+            HandSkeleton.single(Vec3(0.14f, 0.10f, 0f)).closestAboveRing(center, normal, radius, margin),
+        )
+        // 余量以内还算:环半径 6.5 cm + 余量 6 cm = 12.5 cm,12 cm 处在上面
+        assertTrue(
+            HandSkeleton.single(Vec3(0.12f, 0.10f, 0f))
+                .closestAboveRing(center, normal, radius, margin) != null,
+        )
+    }
+
+    @Test
+    fun `lowest hand part above the loop sets the volume height`() {
+        // 掌心在环心上方 20 cm,一根手指垂到 6 cm:音量由最低的指尖决定
+        val hand = HandSkeleton(
+            mapOf(
+                Joint.PALM to Vec3(0f, 0.20f, 0f),
+                Joint.MIDDLE_PROXIMAL to Vec3(0f, 0.15f, 0f),
+                Joint.MIDDLE_TIP to Vec3(0.02f, 0.06f, 0f),
+            ),
+        )
+        val center = Vec3(0f, 0f, 0f)
+        val normal = Vec3(0f, 1f, 0f)
+        val (_, handPoint) = hand.closestAboveRing(center, normal, 0.065f, 0.06f)!!
+        assertEquals(0.06f, AntennaGeometry.heightAbovePlane(handPoint, center, normal), 1e-6f)
+    }
+
+    @Test
     fun `closest points between segments`() {
         // 十字交叉:两条线段在 (0,0,0) 附近最近
         val (a, b) = AntennaGeometry.closestBetweenSegments(

@@ -155,6 +155,8 @@ fun HomeVolume() {
                 attachments,
                 refs,
                 columnLength = SHARED_COLUMN_LENGTH,
+                // 窗口里这台跟演奏的那台一样宽:用户调宽之后回到共享空间不会看到"又变窄了"
+                stretch = PlayPlacement.loadStretch(),
                 panels = listOf(
                     PanelAttachment(
                         ThereminSession.SHARED_HUD_PANEL_ID,

@@ -68,11 +68,121 @@ class ThereminSceneRefs {
             if (on) Color4(0.22f, 0.16f, 0.05f, 1f) else Color4(0f, 0f, 0f, 1f)
         )
     }
+
+    /** 当前乐器宽度倍数(1 = 原始宽度,见 [ThereminLayout.MIN_STRETCH])。 */
+    var stretch: Float = ThereminLayout.MIN_STRETCH
+        private set
+
+    /** 机箱当前的半宽(米);加宽手势用它判断手是不是捏在琴的左右两边。 */
+    fun cabinetHalfWidth(): Float = ThereminLayout.cabinetHalfWidth(stretch)
+
+    /** 机身和桌面:整组沿 X 缩放(它们左右对称,单纯拉长不会变形)。 */
+    private var bodyGroup: Entity? = null
+    private var tableTopGroup: Entity? = null
+
+    /** 两块侧板:位置跟着机身半宽走,自身不拉伸。 */
+    private var leftCheek: Entity? = null
+    private var rightCheek: Entity? = null
+
+    /** 只沿 X 往外挪的零件(脚垫、两根天线):记录建好时的位置,加宽时 x 按倍数放大。 */
+    private val scaledParts = ArrayList<ScaledPart>()
+
+    /** 两根天线(各自挂成一组):加宽时跟着机箱侧板往外,和机箱边沿的距离不变。 */
+    private var pitchAntenna: Entity? = null
+    private var volumeAntenna: Entity? = null
+
+    /** 机身木料:加宽时微微发亮,给一点反馈。 */
+    var bodyMaterial: PhysicallyBasedMaterial? = null
+    private var stretchHighlighted = false
+
+    private class ScaledPart(val entity: Entity, val base: Vector3)
+
+    /** 登记一个"加宽时只移动、不缩放"的节点:参数是它建好时的位置。 */
+    fun trackScaled(entity: Entity, base: Vector3) {
+        scaledParts += ScaledPart(entity, base)
+    }
+
+    internal fun setBodyGroup(entity: Entity) {
+        bodyGroup = entity
+    }
+
+    internal fun setTableTopGroup(entity: Entity) {
+        tableTopGroup = entity
+    }
+
+    internal fun setCheeks(left: Entity, right: Entity) {
+        leftCheek = left
+        rightCheek = right
+    }
+
+    internal fun setAntennas(pitch: Entity, volume: Entity) {
+        pitchAntenna = pitch
+        volumeAntenna = volume
+    }
+
+    /**
+     * 把乐器调成 [stretch] 倍宽。只拉 X:
+     * 机身和桌面整组缩放;侧板、脚垫、两根天线按比例往外挪(自己不变形);
+     * 前面板、旋钮、背板留在中间不动 —— 琴变宽,控制面板还是原来那么大。
+     */
+    fun setInstrumentStretch(stretch: Float) {
+        val next = ThereminLayout.clampStretch(stretch)
+        this.stretch = next
+        bodyGroup?.components[TransformComponent::class.java]?.setScaleVector(Vector3(next, 1f, 1f))
+        tableTopGroup?.components[TransformComponent::class.java]?.setScaleVector(Vector3(next, 1f, 1f))
+
+        // 侧板内侧贴着机身边缘:机身本身按 next 拉伸,侧板厚度不变,所以按机身半宽重新摆
+        val halfBody = (ThereminLayout.cabinetSize.x / 2f - CHEEK_THICKNESS) * next
+        leftCheek?.components[TransformComponent::class.java]
+            ?.setPosition(Vector3(-(halfBody + CHEEK_THICKNESS / 2f), 0f, 0f))
+        rightCheek?.components[TransformComponent::class.java]
+            ?.setPosition(Vector3(halfBody + CHEEK_THICKNESS / 2f, 0f, 0f))
+
+        for (part in scaledParts) {
+            part.entity.components[TransformComponent::class.java]
+                ?.setPosition(Vector3(part.base.x * next, part.base.y, part.base.z))
+        }
+
+        // 天线装在侧板上:位置由"机箱边沿 + 固定间距"算,不是简单按倍数放大
+        pitchAntenna?.components[TransformComponent::class.java]
+            ?.setPosition(Vector3(ThereminLayout.pitchRodBaseAt(next).x, 0f, 0f))
+        volumeAntenna?.components[TransformComponent::class.java]
+            ?.setPosition(Vector3(ThereminLayout.volumeLoopCenterAt(next).x, 0f, 0f))
+    }
+
+    /** 双手捏住琴的两侧往两边拉时,机身微微发亮作为反馈。 */
+    fun setStretchHighlight(on: Boolean) {
+        if (on == stretchHighlighted) return
+        stretchHighlighted = on
+        bodyMaterial?.setEmissiveColor(
+            if (on) Color4(0.10f, 0.11f, 0.13f, 1f) else Color4(0f, 0f, 0f, 1f)
+        )
+    }
 }
 
 private val AMBER = Color4(1.0f, 0.62f, 0.16f, 1f)
 private val CYAN = Color4(0.20f, 0.80f, 1.0f, 1f)
 private const val BUILD_TAG = "Theremin"
+
+/**
+ * 八度内 12 个音级(C、C#、…、B)的刻度颜色。
+ * 同一个音级跨八度同色,所以数八度看刻度的长短(C 最长),认音级看颜色。
+ * 颜色都在中高明度上拉开色相,深色桌面上也分得清。
+ */
+private val PITCH_CLASS_COLORS: List<Color4> = listOf(
+    Color4(0.90f, 0.32f, 0.18f, 1f), // C  朱红
+    Color4(0.94f, 0.52f, 0.12f, 1f), // C# 橙
+    Color4(0.92f, 0.74f, 0.14f, 1f), // D  金
+    Color4(0.64f, 0.78f, 0.16f, 1f), // D# 黄绿
+    Color4(0.26f, 0.70f, 0.32f, 1f), // E  绿
+    Color4(0.14f, 0.66f, 0.50f, 1f), // F  青绿
+    Color4(0.16f, 0.62f, 0.82f, 1f), // F# 青
+    Color4(0.22f, 0.46f, 0.88f, 1f), // G  蓝
+    Color4(0.42f, 0.36f, 0.84f, 1f), // G# 靛
+    Color4(0.60f, 0.32f, 0.80f, 1f), // A  紫
+    Color4(0.82f, 0.28f, 0.64f, 1f), // A# 品红
+    Color4(0.92f, 0.36f, 0.48f, 1f), // B  玫红
+)
 
 /** 音高标尺的两种刻度(米):普通标准音一道短横,每个 C(八度)一道长横。 */
 private val RULER_MINOR_TICK = Vector3(0.0075f, 0.0013f, 0.0013f)
@@ -84,47 +194,65 @@ private val RULER_MAJOR_TICK = Vector3(0.016f, 0.0018f, 0.0018f)
  * 结构是"一根尺子 + 一排刻度":尺子的原点在天线上离手最近的点,局部 +Y 指向手,
  * 刻度都是它的子节点,只沿局部 +Y 摆位置。所以手移动时每帧只改尺子一个 Transform;
  * 刻度之间的疏密、长短只在音域或线性度变了的时候重写。
+ *
+ * 刻度按音级上色:12 个音级各有自己的实体池,颜色是搭场景时定好的。
+ * 换音域时只从池里取实体、改位置和长短,不新建实体(真机上新建实体不便宜)。
  */
 class PitchRulerVisual {
     var root: Entity? = null
 
-    /** 刻度实体池,固定 [PitchRuler.MAX_MARKS] 根;超出的(更低的)音不画,实体保持隐藏。 */
-    var ticks: List<Entity> = emptyList()
+    /** 按音级分组的刻度实体池,索引 0 = C、……、11 = B。 */
+    var ticksByPitchClass: List<List<Entity>> = emptyList()
 
     /** 当前音域 / 线性度对应的刻度,按离天线的距离由近到远。 */
     var marks: List<PitchRuler.Mark> = emptyList()
+
+    /** 与 [marks] 一一对应的刻度实体。 */
+    var activeTicks: List<Entity> = emptyList()
+
+    /** [marks] 是由哪套音域 / 线性度算出来的,没变就不用重算。 */
     var marksKey: Long = Long.MIN_VALUE
 
-    /** 已经亮起来的刻度数量:[PitchRuler.Mark] 里前 [visible] 根落在连线上。 */
+    /** 已经亮起来的刻度数量:[marks] 里前 [visible] 根落在连线上。 */
     var visible: Int = 0
 
     /** 上一次写进 Transform 的连线状态;手没动就不重写。 */
     var lineKey: Long = Long.MIN_VALUE
 
-    /** 换了一套刻度:重排每根刻度的位置和长短,并先把它们全部藏起来。 */
+    /** 换了一套刻度:按音级取实体、重排位置和长短,并先把它们全部藏起来。 */
     fun applyMarks(marks: List<PitchRuler.Mark>) {
-        this.marks = marks
+        for (pool in ticksByPitchClass) {
+            for (tick in pool) if (tick.enabled) tick.enabled = false
+        }
         visible = 0
-        ticks.forEachIndexed { index, tick ->
-            val mark = marks.getOrNull(index)
-            if (tick.enabled) tick.enabled = false
-            if (mark == null) return@forEachIndexed
+
+        val used = IntArray(PitchRuler.PITCH_CLASS_COUNT)
+        val activeMarks = ArrayList<PitchRuler.Mark>(marks.size)
+        val activeEntities = ArrayList<Entity>(marks.size)
+        for (mark in marks) {
+            val pitchClass = PitchRuler.pitchClass(mark.midi)
+            val tick = ticksByPitchClass.getOrNull(pitchClass)?.getOrNull(used[pitchClass]) ?: continue
+            used[pitchClass]++
             tick.components[TransformComponent::class.java]?.apply {
                 setPosition(Vector3(0f, mark.distanceM, 0f))
                 setScaleVector(if (mark.octaveMark) RULER_MAJOR_TICK else RULER_MINOR_TICK)
             }
+            activeMarks += mark
+            activeEntities += tick
         }
+        this.marks = activeMarks
+        activeTicks = activeEntities
     }
 
     /** 只显示离天线不超过 [lengthM] 的刻度,也就是落在连线上的那一段。 */
     fun showUpTo(lengthM: Float) {
         var target = 0
         while (target < marks.size && marks[target].distanceM <= lengthM) target++
-        target = target.coerceAtMost(ticks.size)
+        target = target.coerceAtMost(activeTicks.size)
         if (target > visible) {
-            for (i in visible until target) ticks[i].enabled = true
+            for (i in visible until target) activeTicks[i].enabled = true
         } else if (target < visible) {
-            for (i in target until visible) ticks[i].enabled = false
+            for (i in target until visible) activeTicks[i].enabled = false
         }
         visible = target
     }
@@ -153,6 +281,7 @@ private const val FOOT_HEIGHT = 0.006f
 
 /** 侧板厚度(米)。 */
 private const val CHEEK_THICKNESS = 0.014f
+
 
 /** 侧板比机身高出多少(米)。 */
 private const val CHEEK_RISE = 0.0015f
@@ -200,6 +329,7 @@ suspend fun buildThereminRig(
     refs: ThereminSceneRefs,
     columnLength: Float,
     panels: List<PanelAttachment>,
+    stretch: Float = ThereminLayout.MIN_STRETCH,
 ) {
     val buildStart = System.nanoTime()
 
@@ -218,9 +348,11 @@ suspend fun buildThereminRig(
     val root = Entity()
     val rig = RigBuilder(root, meshes)
     rig.buildTable(refs, materials, columnLength)
-    rig.buildCabinet(materials)
-    rig.buildAntennas(materials)
+    rig.buildCabinet(refs, materials)
+    rig.buildAntennas(refs, materials)
     rig.buildHandMarkers(refs, materials)
+    // 建完再按保存的宽度摆一次:加宽只动 Transform,不重建网格
+    refs.setInstrumentStretch(stretch)
 
     content.addEntity(root)
     refs.root = root
@@ -297,6 +429,11 @@ private class RigMaterials {
     val rightTint = UnlitMaterial.create().apply { setBaseColor(AMBER) }
     val leftTint = UnlitMaterial.create().apply { setBaseColor(CYAN) }
 
+    /** 音高标尺的刻度:12 个音级(C…B)各一种颜色,同一个音级跨八度同色。 */
+    val pitchClassTicks: List<UnlitMaterial> = PITCH_CLASS_COLORS.map { color ->
+        UnlitMaterial.create().apply { setBaseColor(color) }
+    }
+
     private fun woodMaterial(r: Float, g: Float, b: Float, roughness: Float): PhysicallyBasedMaterial =
         pbr(r, g, b, roughness).apply { setBaseColorTexture(grain) }
 }
@@ -357,6 +494,13 @@ private class RigBuilder(private val root: Entity, private val meshes: UnitMeshe
         return entity
     }
 
+    /** 建一个空的父节点(不建网格),用来把一组零件当作整体移动或缩放。 */
+    fun group(parent: Entity = root): Entity {
+        val entity = Entity()
+        parent.addChild(entity)
+        return entity
+    }
+
     suspend fun box(material: Material, center: Vector3, size: Vector3, parent: Entity = root): ModelEntity =
         part(meshes.box, material, center, size, parent = parent)
 
@@ -387,6 +531,7 @@ private class RigBuilder(private val root: Entity, private val meshes: UnitMeshe
         size: Vector3,
         radius: Float,
         unrounded: Set<Side> = emptySet(),
+        parent: Entity = root,
     ) {
         val half = floatArrayOf(size.x / 2f, size.y / 2f, size.z / 2f)
         // 方块在每个面上内缩一个圆角半径(不圆角的面除外),圆角正好补回原来的外形
@@ -397,7 +542,7 @@ private class RigBuilder(private val root: Entity, private val meshes: UnitMeshe
         fun at(x: Float, y: Float, z: Float) = Vector3(center.x + x, center.y + y, center.z + z)
         fun vec(x: Float, y: Float, z: Float) = Vector3(x, y, z)
 
-        box(material, at(mid[0], mid[1], mid[2]), vec(span[0], span[1], span[2]))
+        box(material, at(mid[0], mid[1], mid[2]), vec(span[0], span[1], span[2]), parent = parent)
 
         // 棱边:沿 axis 方向的圆柱,位置由另外两个方向上的正负号决定
         for (axis in 0..2) {
@@ -415,7 +560,7 @@ private class RigBuilder(private val root: Entity, private val meshes: UnitMeshe
                         2 -> ALONG_Z
                         else -> null
                     }
-                    cylinder(material, at(p[0], p[1], p[2]), radius, span[axis], rotation)
+                    cylinder(material, at(p[0], p[1], p[2]), radius, span[axis], rotation, parent = parent)
                 }
             }
         }
@@ -433,7 +578,7 @@ private class RigBuilder(private val root: Entity, private val meshes: UnitMeshe
                     val x = (if (positiveX) 1f else -1f) * (half[0] - radius)
                     val y = (if (positiveY) 1f else -1f) * (half[1] - radius)
                     val z = (if (positiveZ) 1f else -1f) * (half[2] - radius)
-                    sphere(material, at(x, y, z), radius)
+                    sphere(material, at(x, y, z), radius, parent = parent)
                 }
             }
         }
@@ -444,13 +589,17 @@ private class RigBuilder(private val root: Entity, private val meshes: UnitMeshe
         val layout = ThereminLayout
         val under = -layout.TABLE_TOP_THICKNESS
 
-        // 桌面:上沿圆角,底面保持平直
+        // 桌面:上沿圆角,底面保持平直。整块桌面挂在 [tableTopGroup] 下,
+        // 乐器加宽时桌面跟着沿 X 拉长,琴才不会悬在桌沿外面(立柱和底座不动)。
+        val tableTop = group()
+        refs.setTableTopGroup(tableTop)
         roundedBox(
             m.tableWood,
             Vector3(0f, under / 2f, 0f),
             Vector3(layout.tableTopSize.x, layout.tableTopSize.y, layout.tableTopSize.z),
             TABLE_RADIUS,
             unrounded = setOf(Side.Y_NEG),
+            parent = tableTop,
         )
         refs.tableTopMaterial = m.tableWood
 
@@ -474,7 +623,7 @@ private class RigBuilder(private val root: Entity, private val meshes: UnitMeshe
     }
 
     /** 机箱:脚垫、机身、两侧侧板、前面板(黄铜底板、面板、旋钮、指示灯、开关)和背板。 */
-    suspend fun buildCabinet(m: RigMaterials) {
+    suspend fun buildCabinet(refs: ThereminSceneRefs, m: RigMaterials) {
         val layout = ThereminLayout
         val center = layout.cabinetCenter
         val size = layout.cabinetSize
@@ -485,13 +634,19 @@ private class RigBuilder(private val root: Entity, private val meshes: UnitMeshe
         val bodyFace = bodyFront - BODY_RADIUS
         val bodyWidth = size.x - 2f * CHEEK_THICKNESS
 
-        // 四个橡胶脚垫
+        // 四个橡胶脚垫:加宽时跟着机身往外挪,自己不变形
         for (x in listOf(-0.215f, 0.215f)) {
             for (z in listOf(-0.08f, 0.08f)) {
-                cylinder(m.rubber, Vector3(x, FOOT_HEIGHT / 2f, z), 0.013f, FOOT_HEIGHT)
+                val at = Vector3(x, FOOT_HEIGHT / 2f, z)
+                val foot = cylinder(m.rubber, at, 0.013f, FOOT_HEIGHT)
+                refs.trackScaled(foot, at)
             }
         }
 
+        // 机身和背板:整组沿 X 缩放。左右对称,单纯拉长不会变形
+        val body = group()
+        refs.setBodyGroup(body)
+        refs.bodyMaterial = m.wood
         // 机身:左右两面贴着侧板,不需要圆角
         roundedBox(
             m.wood,
@@ -499,23 +654,45 @@ private class RigBuilder(private val root: Entity, private val meshes: UnitMeshe
             Vector3(bodyWidth, bodyHeight, bodyDepth),
             BODY_RADIUS,
             unrounded = setOf(Side.X_NEG, Side.X_POS),
+            parent = body,
         )
 
-        // 两侧的深色侧板:比机身高 1.5 毫米,前后各多出 3 毫米,内侧贴着机身
+        // 两侧的深色侧板:比机身高 1.5 毫米,前后各多出 3 毫米,内侧贴着机身。
+        // 侧板挂在自己的父节点下、用相对坐标:加宽时只把它摆到机身新的边缘,板子本身不变厚
         val cheekHeight = bodyHeight + CHEEK_RISE
-        val cheekCenter = Vector3(size.x / 2f - CHEEK_THICKNESS / 2f, FOOT_HEIGHT + cheekHeight / 2f, 0f)
+        val cheekCenterY = FOOT_HEIGHT + cheekHeight / 2f
         val cheekSize = Vector3(CHEEK_THICKNESS, cheekHeight, size.z)
-        roundedBox(m.cheekWood, Vector3(-cheekCenter.x, cheekCenter.y, 0f), cheekSize, CHEEK_RADIUS, setOf(Side.X_POS))
-        roundedBox(m.cheekWood, cheekCenter, cheekSize, CHEEK_RADIUS, setOf(Side.X_NEG))
+        val leftCheek = group()
+        roundedBox(
+            m.cheekWood,
+            Vector3(0f, cheekCenterY, 0f),
+            cheekSize,
+            CHEEK_RADIUS,
+            setOf(Side.X_POS),
+            parent = leftCheek,
+        )
+        val rightCheek = group()
+        roundedBox(
+            m.cheekWood,
+            Vector3(0f, cheekCenterY, 0f),
+            cheekSize,
+            CHEEK_RADIUS,
+            setOf(Side.X_NEG),
+            parent = rightCheek,
+        )
+        // 父节点摆到位:侧板内侧正好贴着机身边缘(见 setInstrumentStretch)
+        refs.setCheeks(leftCheek, rightCheek)
 
         // 顶面的黄铜嵌线
         box(
             m.brass,
             Vector3(0f, bodyTop + 0.0005f, bodyFace - 0.011f),
             Vector3(bodyWidth - 0.03f, 0.001f, 0.0025f),
+            parent = body,
         )
 
-        // 前面板:黄铜底板四边比面板多露出 4 毫米;面板表面比侧板正面低 2.5 毫米,像嵌在两块侧板之间
+        // 前面板:黄铜底板四边比面板多露出 4 毫米;面板表面比侧板正面低 2.5 毫米,像嵌在两块侧板之间。
+        // 面板和旋钮不跟着加宽:琴变宽,控制面板还是原来大小,停在正中间
         val panelFace = bodyFace + 0.0045f
         box(m.brass, Vector3(center.x, center.y, bodyFace + 0.00125f), Vector3(PANEL_WIDTH + 0.008f, PANEL_HEIGHT + 0.008f, 0.0025f))
         box(m.panel, Vector3(center.x, center.y, bodyFace + 0.0035f), Vector3(PANEL_WIDTH, PANEL_HEIGHT, 0.002f))
@@ -565,9 +742,9 @@ private class RigBuilder(private val root: Entity, private val meshes: UnitMeshe
             Quat(Vector3(1f, 0f, 0f), (PI / 2.0).toFloat() - leverTilt),
         )
 
-        // 背板:黑色面板 + 三个插孔(镀铬环 + 黑色孔)
+        // 背板:黑色面板 + 三个插孔(镀铬环 + 黑色孔)。跟着机身一起加宽
         val backFace = -bodyFace
-        box(m.backPanel, Vector3(center.x, center.y, backFace - 0.001f), Vector3(0.40f, 0.05f, 0.002f))
+        box(m.backPanel, Vector3(center.x, center.y, backFace - 0.001f), Vector3(0.40f, 0.05f, 0.002f), parent = body)
         for (x in listOf(0.09f, 0.12f, 0.15f)) {
             part(
                 meshes.torus,
@@ -575,71 +752,88 @@ private class RigBuilder(private val root: Entity, private val meshes: UnitMeshe
                 Vector3(center.x + x, center.y, backFace - 0.0022f),
                 Vector3(0.0065f, 0.0065f, 0.0065f),
                 ALONG_Z,
+                parent = body,
             )
-            cylinder(m.rubber, Vector3(center.x + x, center.y, backFace - 0.0024f), 0.0042f, 0.0012f, ALONG_Z)
+            cylinder(m.rubber, Vector3(center.x + x, center.y, backFace - 0.0024f), 0.0042f, 0.0012f, ALONG_Z, parent = body)
         }
     }
 
     /**
      * 两根天线。感应用的几何(竖杆的线段、横环的圆环)取自 [ThereminLayout],
      * 这里加的法兰、绝缘座、球头、夹座都只是外观,不改变测距。
+     *
+     * 每根天线挂在自己的父节点下、子零件用相对坐标:加宽时只把父节点往外挪,
+     * 杆还是圆的、环还是圆的(位置变,形状不变)。
      */
-    suspend fun buildAntennas(m: RigMaterials) {
+    suspend fun buildAntennas(refs: ThereminSceneRefs, m: RigMaterials) {
         val layout = ThereminLayout
 
         // 音高天线:法兰盘 + 绝缘座 + 黄铜箍 + 竖杆 + 球头
         val base = layout.pitchRodBase
         val top = layout.pitchRodTop
-        cylinder(m.chrome, Vector3(base.x, base.y + 0.0015f, base.z), 0.017f, 0.003f)
-        cylinder(m.bakelite, Vector3(base.x, base.y + 0.011f, base.z), 0.0105f, 0.016f)
-        cylinder(m.brass, Vector3(base.x, base.y + 0.023f, base.z), 0.0068f, 0.008f)
-        cylinder(m.chrome, Vector3(base.x, (base.y + top.y) / 2f, base.z), 0.0035f, top.y - base.y)
-        sphere(m.chrome, Vector3(top.x, top.y, top.z), 0.0062f)
+        val pitchRod = group()
+        val rodX = 0f
+        cylinder(m.chrome, Vector3(rodX, base.y + 0.0015f, base.z), 0.017f, 0.003f, parent = pitchRod)
+        cylinder(m.bakelite, Vector3(rodX, base.y + 0.011f, base.z), 0.0105f, 0.016f, parent = pitchRod)
+        cylinder(m.brass, Vector3(rodX, base.y + 0.023f, base.z), 0.0068f, 0.008f, parent = pitchRod)
+        cylinder(m.chrome, Vector3(rodX, (base.y + top.y) / 2f, base.z), 0.0035f, top.y - base.y, parent = pitchRod)
+        sphere(m.chrome, Vector3(rodX, top.y, top.z), 0.0062f, parent = pitchRod)
 
         // 音量天线:横环 + 固定在左侧板上的绝缘夹(环离机箱最近的那一段从夹子里穿过去)
         val loop = layout.volumeLoopCenter
         val radius = layout.volumeLoopRadius
-        part(meshes.torus, m.chrome, Vector3(loop.x, loop.y, loop.z), Vector3(radius, radius, radius))
-        val jointX = loop.x + radius
-        box(m.bakelite, Vector3(jointX - 0.0015f, loop.y - 0.0025f, loop.z), Vector3(0.015f, 0.023f, 0.024f))
-        sphere(m.chrome, Vector3(jointX - 0.0015f, loop.y - 0.0085f, loop.z + 0.012f), 0.0016f)
-        sphere(m.chrome, Vector3(jointX - 0.0015f, loop.y + 0.0035f, loop.z + 0.012f), 0.0016f)
+        val volumeAntenna = group()
+        refs.setAntennas(pitchRod, volumeAntenna)
+        part(meshes.torus, m.chrome, Vector3(0f, loop.y, loop.z), Vector3(radius, radius, radius), parent = volumeAntenna)
+        val jointX = radius
+        box(
+            m.bakelite,
+            Vector3(jointX - 0.0015f, loop.y - 0.0025f, loop.z),
+            Vector3(0.015f, 0.023f, 0.024f),
+            parent = volumeAntenna,
+        )
+        sphere(m.chrome, Vector3(jointX - 0.0015f, loop.y - 0.0085f, loop.z + 0.012f), 0.0016f, parent = volumeAntenna)
+        sphere(m.chrome, Vector3(jointX - 0.0015f, loop.y + 0.0035f, loop.z + 0.012f), 0.0016f, parent = volumeAntenna)
     }
 
-    /** 手部标记(标出"手上离天线最近的点")和测距连线:初始隐藏。标记外面套一圈细环,更显眼。 */
+    /**
+     * 手部标记(标出"手上离天线最近的点")和测距连线:初始隐藏。
+     * 标记只是一个小球,外面不再套圆环 —— 套了环会挡住连线上的刻度,没法对准。
+     */
     suspend fun buildHandMarkers(refs: ThereminSceneRefs, m: RigMaterials) {
         val layout = ThereminLayout
         val markerScale = Vector3(layout.MARKER_RADIUS, layout.MARKER_RADIUS, layout.MARKER_RADIUS)
-        val haloScale = Vector3(1.7f, 1.7f, 1.7f)
 
         refs.rightMarker = part(meshes.sphere, m.rightTint, Vector3.ZERO, markerScale, visible = false)
         refs.leftMarker = part(meshes.sphere, m.leftTint, Vector3.ZERO, markerScale, visible = false)
-        // 细环挂在标记下面:标记的缩放是 0.01,所以环的缩放写成相对值
-        part(meshes.torus, m.rightTint, Vector3.ZERO, haloScale, parent = refs.rightMarker!!)
-        part(meshes.torus, m.leftTint, Vector3.ZERO, haloScale, parent = refs.leftMarker!!)
 
         val lineScale = Vector3(layout.LINE_RADIUS, 1f, layout.LINE_RADIUS)
         refs.pitchLine = part(meshes.cylinder, m.rightTint, Vector3.ZERO, lineScale, visible = false)
         refs.volumeLine = part(meshes.cylinder, m.leftTint, Vector3.ZERO, lineScale, visible = false)
 
-        // 音高标尺:一根"尺子"父节点 + 一排刻度。父节点每帧对准"天线最近点 → 手"的连线,
+        // 音高标尺:一根"尺子"父节点 + 一排按音级配色的刻度。父节点每帧对准"天线最近点 → 手"的连线,
         // 刻度只沿局部 +Y 摆位置,所以每帧只动父节点一个 Transform。
-        // 刻度按音域预建到上限,换音域时只改位置和长短,不再新建实体(真机上新建实体不便宜)。
+        // 12 个音级各有一个实体池(每个音级最多 [PitchRuler.MARKS_PER_PITCH_CLASS] 根),
+        // 换音域时按音级从池里取实体、只改位置和长短,不再新建实体(真机上新建实体不便宜)。
         val rulerRoot = Entity()
         root.addChild(rulerRoot)
         refs.ruler.root = rulerRoot
-        val ticks = ArrayList<Entity>(PitchRuler.MAX_MARKS)
-        repeat(PitchRuler.MAX_MARKS) {
-            ticks += part(
-                meshes.box,
-                m.rightTint,
-                Vector3.ZERO,
-                RULER_MINOR_TICK,
-                parent = rulerRoot,
-                visible = false,
-            )
+        val pools = ArrayList<List<Entity>>(PitchRuler.PITCH_CLASS_COUNT)
+        for (pitchClass in 0 until PitchRuler.PITCH_CLASS_COUNT) {
+            val ticks = ArrayList<Entity>(PitchRuler.MARKS_PER_PITCH_CLASS)
+            repeat(PitchRuler.MARKS_PER_PITCH_CLASS) {
+                ticks += part(
+                    meshes.box,
+                    m.pitchClassTicks[pitchClass],
+                    Vector3.ZERO,
+                    RULER_MINOR_TICK,
+                    parent = rulerRoot,
+                    visible = false,
+                )
+            }
+            pools += ticks
         }
-        refs.ruler.ticks = ticks
+        refs.ruler.ticksByPitchClass = pools
     }
 }
 

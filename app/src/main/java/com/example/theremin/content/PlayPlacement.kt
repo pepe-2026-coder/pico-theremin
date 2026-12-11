@@ -5,7 +5,12 @@ import android.content.SharedPreferences
 import android.util.Log
 import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.ecs.TransformComponent
+import com.example.theremin.engine.ThereminLayout
+import com.pico.spatial.core.math.EulerAngles
+import com.pico.spatial.core.math.Quat
 import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.sign
 
 private const val TWO_PI = (2.0 * PI).toFloat()
 
@@ -34,12 +39,41 @@ data class TablePose(val x: Float, val y: Float, val z: Float, val yaw: Float) {
     )
 }
 
+/**
+ * 从四元数里读出绕竖直轴的朝向,单位**弧度**。
+ *
+ * 坑:SDK 的 [Quat] 构造和 `setQuaternion` 都用弧度,但 [EulerAngles] 的 yaw 是**度**。
+ * 把 `toEulerAngles().yaw` 直接塞回 `Quat(axis, angle)` 会放大约 57.3 倍 ——
+ * 抓一次桌就跳一个角度,存下来的朝向也是错的。所以朝向只在这里取,并统一换成弧度。
+ */
+internal fun yawRadians(quaternion: Quat): Float =
+    EulerAngles.degreeToRadian(quaternion.toEulerAngles().yaw)
+
 /** 把角度收进 (−π, π]。 */
 fun normalizeYaw(angle: Float): Float {
     var a = angle % TWO_PI
     if (a > PI.toFloat()) a -= TWO_PI
     if (a <= -PI.toFloat()) a += TWO_PI
     return a
+}
+
+/** 抓桌时,两手连线转过这个角度以内不转桌子(弧度,约 3°)。 */
+const val GRAB_ROTATE_DEADZONE_RAD = 0.05f
+
+/**
+ * 抓桌期间桌子的朝向(弧度):以抓住那一刻为基准,两只手拧了多少,桌子就转多少。
+ *
+ * [rigYaw] 是抓取开始时的朝向,[grabAngle] 是那一刻两手连线的水平角度,
+ * [handAngle] 是当前两手连线的水平角度。刚抓住时后两个相同,结果正好是 [rigYaw] ——
+ * 抓住的瞬间桌子不转;之后手往哪拧,桌子才往哪转。
+ *
+ * 死区 [GRAB_ROTATE_DEADZONE_RAD] 吃掉手部追踪的几度抖动:挪高度、拉距离时两只手不会完全同步,
+ * 连线会飘一点点,桌子不该跟着歪。过了死区就按剩余角度连续转,不会卡住。
+ */
+internal fun grabYaw(rigYaw: Float, grabAngle: Float, handAngle: Float): Float {
+    val twist = normalizeYaw(handAngle - grabAngle)
+    if (abs(twist) <= GRAB_ROTATE_DEADZONE_RAD) return normalizeYaw(rigYaw)
+    return normalizeYaw(rigYaw - (twist - sign(twist) * GRAB_ROTATE_DEADZONE_RAD))
 }
 
 private fun finiteOr(value: Float, fallback: Float): Float = if (value.isFinite()) value else fallback
@@ -62,9 +96,23 @@ object PlayPlacement {
     /** 抓桌时允许的左右范围(米)。 */
     const val MAX_SIDE_M = 0.80f
 
+    /**
+     * 乐器宽度的默认倍数:1 就是原来那台的宽度。
+     * 原来那台对成年人来说偏窄(两根天线只隔 0.57 米),默认就宽 25%,用户还能双手捏着边继续拉。
+     */
+    const val DEFAULT_STRETCH = 1.25f
+
     private const val TAG = "Theremin"
     private const val PREFS = "theremin"
-    private const val KEY_TABLE_POSE = "playTablePose"
+
+    /** 乐器宽度倍数(1–[ThereminLayout.MAX_STRETCH])。 */
+    private const val KEY_INSTRUMENT_STRETCH = "instrumentStretch"
+
+    /** 当前记录的键:yaw 是弧度,和 `Quat` 一致。 */
+    private const val KEY_TABLE_POSE = "playTablePose2"
+
+    /** 旧记录的键:yaw 当时把 SDK 的度数直接当弧度用了,朝向不可信,只拿回位置和高度。 */
+    private const val KEY_TABLE_POSE_LEGACY = "playTablePose"
 
     @Volatile
     private var appContext: Context? = null
@@ -76,8 +124,32 @@ object PlayPlacement {
 
     /** 上次演奏时小桌的摆放;没有记录或者记录坏了返回 null(调用方用默认值)。 */
     fun load(): TablePose? {
-        val raw = prefs()?.getString(KEY_TABLE_POSE, null) ?: return null
-        return parseTablePose(raw)
+        val prefs = prefs() ?: return null
+        prefs.getString(KEY_TABLE_POSE, null)?.let { raw ->
+            parseTablePose(raw)?.let { return it }
+        }
+        // 旧记录:位置、高度仍然有效,但朝向是"度数当弧度"算出来的,只能先摆正(0),让用户重新转
+        val legacy = prefs.getString(KEY_TABLE_POSE_LEGACY, null)?.let { parseTablePose(it) } ?: return null
+        val migrated = legacy.copy(yaw = 0f).sanitized()
+        save(migrated)
+        prefs.edit().remove(KEY_TABLE_POSE_LEGACY).apply()
+        Log.i(TAG, "migrated legacy table pose, yaw reset to 0")
+        return migrated
+    }
+
+    /** 上次调好的乐器宽度倍数;没有记录或者坏了用 [DEFAULT_STRETCH]。 */
+    fun loadStretch(): Float {
+        val raw = prefs()?.getFloat(KEY_INSTRUMENT_STRETCH, DEFAULT_STRETCH) ?: DEFAULT_STRETCH
+        return ThereminLayout.clampStretch(raw)
+    }
+
+    fun saveStretch(stretch: Float) {
+        val prefs = prefs()
+        if (prefs == null) {
+            Log.w(TAG, "no context; instrument stretch not saved")
+            return
+        }
+        prefs.edit().putFloat(KEY_INSTRUMENT_STRETCH, ThereminLayout.clampStretch(stretch)).apply()
     }
 
     fun save(pose: TablePose) {
@@ -93,7 +165,7 @@ object PlayPlacement {
     fun saveFrom(root: Entity?) {
         val transform = root?.components[TransformComponent::class.java] ?: return
         val position = transform.position
-        save(TablePose(position.x, position.y, position.z, transform.quaternion.toEulerAngles().yaw))
+        save(TablePose(position.x, position.y, position.z, yawRadians(transform.quaternion)))
     }
 
     private fun prefs(): SharedPreferences? =

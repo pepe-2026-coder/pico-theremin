@@ -40,23 +40,36 @@ class ThereminEngine(context: Context) {
     var pitchDistanceM: Float = Float.POSITIVE_INFINITY
         private set
 
-    /** 左手到音量天线的最近距离(米)。 */
+    /**
+     * 左手在音量环**上方**的高度(米)。音量环是水平的,音量只由手越过环面的高度决定;
+     * 手不在环的正上方时这个值是无穷大,并且 [volumeActive] 为 false。
+     */
     var volumeDistanceM: Float = Float.POSITIVE_INFINITY
         private set
 
+    /** 左手是不是在音量环的正上方(只有这时音量环才起作用;在侧面不算,不发声)。 */
+    var volumeActive: Boolean = false
+        private set
+
+    /**
+     * 乐器当前的宽度倍数(1 = 原始宽度,见 [ThereminLayout.MIN_STRETCH])。
+     * 由每帧逻辑按当前正在演奏的那台琴设置;加宽之后天线的位置跟着往外,测距仍按真实米数算。
+     */
+    var stretch: Float = ThereminLayout.MIN_STRETCH
+
     /** 音高天线上离右手最近的点。 */
-    var pitchContact: Vec3 = ThereminLayout.pitchRodTop
+    var pitchContact: Vec3 = ThereminLayout.pitchRodTopAt(ThereminLayout.MIN_STRETCH)
         private set
 
     /** 右手上离音高天线最近的点。 */
     var pitchHandPoint: Vec3? = null
         private set
 
-    /** 音量天线上离左手最近的点。 */
-    var volumeContact: Vec3 = ThereminLayout.volumeLoopCenter
+    /** 音量环上离左手最近的点(画测距连线用)。 */
+    var volumeContact: Vec3 = ThereminLayout.volumeLoopCenterAt(ThereminLayout.MIN_STRETCH)
         private set
 
-    /** 左手上离音量天线最近的点。 */
+    /** 左手上离音量环最近、并且落在环上方的点。 */
     var volumeHandPoint: Vec3? = null
         private set
 
@@ -68,7 +81,12 @@ class ThereminEngine(context: Context) {
         rightHand = right
         leftHand = left
 
-        val pitch = right?.closestToSegment(ThereminLayout.pitchRodBase, ThereminLayout.pitchRodTop)
+        // 加宽之后天线在更外面:测距用加宽后的真实位置,所以"距离 → 声音"不变,手可以站得更开
+        val stretch = ThereminLayout.clampStretch(this.stretch)
+        val pitch = right?.closestToSegment(
+            ThereminLayout.pitchRodBaseAt(stretch),
+            ThereminLayout.pitchRodTopAt(stretch),
+        )
         if (pitch != null) {
             pitchContact = pitch.first
             pitchHandPoint = pitch.second
@@ -78,22 +96,33 @@ class ThereminEngine(context: Context) {
             pitchDistanceM = Float.POSITIVE_INFINITY
         }
 
-        val volume = left?.closestToRing(
-            ThereminLayout.volumeLoopCenter,
-            ThereminLayout.volumeLoopNormal,
-            ThereminLayout.volumeLoopRadius,
+        val loopCenter = ThereminLayout.volumeLoopCenterAt(stretch)
+        val loopNormal = ThereminLayout.volumeLoopNormal
+        val loopRadius = ThereminLayout.volumeLoopRadius
+        // 音量只认"手在环的正上方":量的是手越过环面的高度。手在环的侧面时不算,直接静音。
+        val volume = left?.closestAboveRing(
+            loopCenter,
+            loopNormal,
+            loopRadius,
+            ThereminLayout.VOLUME_APERTURE_MARGIN_M,
         )
+        volumeActive = volume != null
         if (volume != null) {
             volumeContact = volume.first
             volumeHandPoint = volume.second
-            volumeDistanceM = AntennaGeometry.distance(volume.first, volume.second)
+            volumeDistanceM = AntennaGeometry.heightAbovePlane(volume.second, loopCenter, loopNormal)
         } else {
-            volumeHandPoint = null
+            // 不在环上方:手部标记仍然指出离环最近的部位(方便看出手偏到哪了),但音量环不工作
+            val nearest = left?.closestToRing(loopCenter, loopNormal, loopRadius)
+            volumeContact = nearest?.first ?: loopCenter
+            volumeHandPoint = nearest?.second
             volumeDistanceM = Float.POSITIVE_INFINITY
         }
 
         synth.targetPitchDistanceM = pitchDistanceM.toDouble()
         synth.targetVolumeDistanceM = volumeDistanceM.toDouble()
+        // 手不在环上方时把门限拉到 0:音高还在跟手,但没有声音
+        synth.volumeGate = if (volumeActive) 1.0 else 0.0
         // 手不在场,或离音高天线超过感应范围:渐变到静音,不会一直响最低音
         val far = circuit.pitchFarM
         synth.rangeGate = when {
@@ -130,13 +159,14 @@ class ThereminEngine(context: Context) {
             note = if (beat > 20.0) NoteNames.nearest(beat) else null,
             pitchCapacitancePF = circuit.pitchCapacitanceF(pitch) * 1e12,
             volumeCapacitancePF = circuit.volumeCapacitanceF(volume) * 1e12,
-            volumeGain = circuit.volumeGain(volume),
+            // 手不在环上方时音量环不工作:面板上按 0 显示,不要拿"离得很远 = 满音量"误导人
+            volumeGain = if (volumeActive) circuit.volumeGain(volume) else 0.0,
             pitchDistanceM = pitchDistanceM,
             volumeDistanceM = volumeDistanceM,
             pitchHandPresent = rightHand != null,
             volumeHandPresent = leftHand != null,
             pitchInRange = rightHand != null && pitch <= circuit.pitchFarM,
-            volumeInRange = leftHand != null && volume <= circuit.volumeFarM,
+            volumeInRange = volumeActive,
         )
     }
 }
@@ -157,6 +187,6 @@ data class Telemetry(
     val volumeHandPresent: Boolean = false,
     /** 右手是否在音高天线的感应范围内(决定此刻是否真的在发声)。 */
     val pitchInRange: Boolean = false,
-    /** 左手是否在音量天线的感应范围内。 */
+    /** 左手是否在音量环的正上方(只有这时音量环才在起作用;手在侧面时为 false)。 */
     val volumeInRange: Boolean = false,
 )

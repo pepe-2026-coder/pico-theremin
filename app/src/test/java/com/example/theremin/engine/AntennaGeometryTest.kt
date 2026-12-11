@@ -66,4 +66,44 @@ class AntennaGeometryTest {
         assertTrue(layout.pitchRodBase.x <= rightEdge)
         assertTrue(layout.pitchRodTop.y > layout.pitchRodBase.y)
     }
+
+    /** 加宽只把天线沿 X 往外拉:y/z 不变,杆和环自己也不变形。 */
+    @Test
+    fun `stretching moves antennas outwards only`() {
+        val stretch = 1.3f
+        val base = layout.pitchRodBaseAt(stretch)
+        val top = layout.pitchRodTopAt(stretch)
+        // 天线装在侧板上:离机箱边沿的距离固定,加宽时跟着边沿走
+        assertEquals(
+            layout.cabinetHalfWidth(stretch) - layout.pitchRodEdgeInset,
+            base.x,
+            1e-6f,
+        )
+        assertEquals(layout.pitchRodBase.y, base.y, 1e-6f)
+        assertEquals(base.x, top.x, 1e-6f)
+        assertEquals(layout.pitchRodTop.y, top.y, 1e-6f)
+        val loop = layout.volumeLoopCenterAt(stretch)
+        assertEquals(
+            -(layout.cabinetHalfWidth(stretch) + layout.volumeLoopEdgeOffset),
+            loop.x,
+            1e-6f,
+        )
+        assertEquals(layout.volumeLoopCenter.y, loop.y, 1e-6f)
+        // 最窄(1 倍)时必须还是原来那台琴的位置,不能因为加宽代码整体挪了
+        assertEquals(layout.pitchRodBase.x, layout.pitchRodBaseAt(1f).x, 1e-6f)
+        assertEquals(layout.volumeLoopCenter.x, layout.volumeLoopCenterAt(1f).x, 1e-6f)
+        // 环半径不跟着放大:环还是圆的
+        assertEquals(0.065f, layout.volumeLoopRadius, 1e-6f)
+        assertEquals(layout.cabinetSize.x / 2f * stretch, layout.cabinetHalfWidth(stretch), 1e-6f)
+    }
+
+    /** 宽度倍数只能落在 [最窄 = 现在这台, 最宽] 之间。 */
+    @Test
+    fun `stretch is clamped and never narrower than the original`() {
+        assertEquals(ThereminLayout.MIN_STRETCH, layout.clampStretch(0.4f), 1e-6f)
+        assertEquals(ThereminLayout.MIN_STRETCH, layout.clampStretch(Float.NaN), 1e-6f)
+        assertEquals(ThereminLayout.MAX_STRETCH, layout.clampStretch(9f), 1e-6f)
+        assertEquals(1.2f, layout.clampStretch(1.2f), 1e-6f)
+        assertEquals(1f, ThereminLayout.MIN_STRETCH, 1e-6f)
+    }
 }

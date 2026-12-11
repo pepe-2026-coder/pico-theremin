@@ -96,6 +96,20 @@ class HandSkeleton(val points: Map<Joint, Vec3>) {
     /** 握拳:四个手指的指尖都收回到掌心附近。 */
     fun isFist(): Boolean = curlRatio()?.let { it < HandModel.FIST_TIP_TO_PALM_RATIO } == true
 
+    /**
+     * 捏合比例:拇指尖到食指尖的距离占掌宽的比例。捏住约 0.2–0.4,张开约 1.0 以上。
+     * 加宽手势用它区分"捏住琴边缘"和演奏时自然张开的手。关节缺失时返回 null。
+     */
+    fun pinchRatio(): Float? {
+        val thumbTip = points[Joint.THUMB_TIP] ?: return null
+        val indexTip = points[Joint.INDEX_TIP] ?: return null
+        val indexKnuckle = points[Joint.INDEX_PROXIMAL] ?: return null
+        val littleKnuckle = points[Joint.LITTLE_PROXIMAL] ?: return null
+        val palmWidth = AntennaGeometry.distance(indexKnuckle, littleKnuckle)
+        if (palmWidth < 1e-4f) return null
+        return AntennaGeometry.distance(thumbTip, indexTip) / palmWidth
+    }
+
     /** 手上离线段 ab 最近的部位。返回 (线段上的点, 手上的点);没有关节时返回 null。 */
     fun closestToSegment(a: Vec3, b: Vec3): Pair<Vec3, Vec3>? {
         var bestAntenna: Vec3? = null
@@ -161,6 +175,42 @@ class HandSkeleton(val points: Map<Joint, Vec3>) {
             consider(AntennaGeometry.closestOnRing(p, center, normal, radius), p)
         }
         return bestAntenna!! to bestHand!!
+    }
+
+    /**
+     * 音量环上方的控制点。音量环是**水平**的,只有从上方靠近才有意义:
+     * 只考虑水平投影落在环孔正上方(环半径 + [apertureMargin] 以内)、并且在环平面之上的关节,
+     * 取其中离环面最近(最低)的那个。返回 (环上的最近点, 手上的点);手不在环上方时返回 null。
+     *
+     * 手在环的侧面时不算 —— 侧面既不是"从上方靠近",也不该让音量跳变。
+     */
+    fun closestAboveRing(
+        center: Vec3,
+        normal: Vec3,
+        radius: Float,
+        apertureMargin: Float,
+    ): Pair<Vec3, Vec3>? {
+        val aperture = radius + apertureMargin
+        val apertureSquared = aperture * aperture
+        var best: Vec3? = null
+        var bestHeight = Float.POSITIVE_INFINITY
+
+        for (point in points.values) {
+            val height = AntennaGeometry.heightAbovePlane(point, center, normal)
+            if (height < 0f) continue
+            // 水平投影到环所在平面,再量到环心(轴线)的距离
+            val rx = point.x - center.x - height * normal.x
+            val ry = point.y - center.y - height * normal.y
+            val rz = point.z - center.z - height * normal.z
+            if (rx * rx + ry * ry + rz * rz > apertureSquared) continue
+            if (height < bestHeight) {
+                bestHeight = height
+                best = point
+            }
+        }
+
+        val hand = best ?: return null
+        return AntennaGeometry.closestOnRing(hand, center, normal, radius) to hand
     }
 
     companion object {

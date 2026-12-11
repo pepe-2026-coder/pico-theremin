@@ -105,8 +105,9 @@ fun PlayStage() {
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
             ThereminSession.stageOpen.value = false
-            // 演奏中途结束(还在抓桌)时也要把当前摆放记下来
+            // 演奏中途结束(还在抓桌、还在加宽)时也要把当前的状态记下来
             PlayPlacement.saveFrom(ThereminSession.playRefs?.root)
+            ThereminSession.playRefs?.let { PlayPlacement.saveStretch(it.stretch) }
             ThereminSession.playRefs?.root?.destroy()
             ThereminSession.playRefs = null
         }
@@ -135,6 +136,7 @@ fun PlayStage() {
                 attachments,
                 refs,
                 columnLength = pose.y - ThereminLayout.TABLE_TOP_THICKNESS - ThereminLayout.BASE_THICKNESS,
+                stretch = PlayPlacement.loadStretch(),
                 panels = listOf(
                     PanelAttachment(
                         ThereminSession.PLAY_HUD_PANEL_ID,
