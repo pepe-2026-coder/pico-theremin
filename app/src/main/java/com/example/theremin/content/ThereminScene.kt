@@ -110,12 +110,27 @@ private const val CHEEK_RISE = 0.0015f
  * @param columnLength 立柱长度(米),即桌面到地面的距离。
  * @param hudPosition 面板在桌面坐标系里的位置(米)。
  */
-/** 挂到场景里的一块面板:附件 id、在桌面坐标系里的位置(米)、绕竖直轴的朝向(弧度)。 */
+/**
+ * 挂到场景里的一块面板:附件 id、在桌面坐标系里的位置(米)、绕竖直轴的朝向(弧度)。
+ * [yaw] 一般用 [yawFacingUser] 算,让每块面板都转向用户,而不是并排朝同一个方向。
+ */
 data class PanelAttachment(
     val id: String,
     val position: Vector3,
     val yaw: Float = 0f,
 )
+
+/**
+ * 面板摆在 [position] 时,要绕竖直轴转多少才能正对用户。
+ *
+ * 面板默认朝 +Z(用户方向),用户约在桌子坐标的 (0, 0, [userDistanceM]),
+ * 所以朝向就是"从面板指向用户"的水平方向。
+ *
+ * 这个距离很关键:两米外看窗口时,横移 0.3 米只要转 9°;演奏时人在 0.55 米,
+ * 同样的偏移要转 30°。按错了面板就会斜得读不了。
+ */
+internal fun yawFacingUser(position: Vector3, userDistanceM: Float): Float =
+    kotlin.math.atan2(-position.x, userDistanceM - position.z)
 
 suspend fun buildThereminRig(
     content: SpatialViewContent,
@@ -163,6 +178,8 @@ suspend fun buildThereminRig(
             if (panel.yaw != 0f) setQuaternion(Quat(Vector3(0f, 1f, 0f), panel.yaw))
         }
         root.addChild(entity)
+        // 挂上场景之后才显示(Stage 的面板会被提前组合出来,之前一直是藏着的)
+        entity.enabled = true
         refs.hud = entity
     }
 }

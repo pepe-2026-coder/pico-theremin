@@ -23,7 +23,9 @@ PICO OS 6 的 Spatial SDK(Kotlin)应用。一台用代码搭出来的特雷门�
   默认距离 0.55 米(桌面进深 0.40 米,再近桌沿就压在肚子上,每次都要手动往外拉);
   抓桌调过之后把位置和角度存进 `theremin` 的 SharedPreferences(`PlayPlacement`),下次打开直接恢复。
 - **面板挂在场景里**:用 `AttachmentPanel` 挂到实体上,而不是放在窗口底板上,这样可以控制它的空间位置。
-  共享空间挂两块:动作面板在正前方(只有开始演奏/游戏模式),控制台在左斜前方并转了一点角度。
+  共享空间挂两块:动作面板在右边、控制台在左边,各自按"朝向用户"转过一个角度(`yawFacingUser`),
+  围成一个浅弧形。朝向必须按**观看距离**算:共享空间里人在 1.75 米外,横移 0.3 米只转 10°;
+  演奏时人在 0.55 米,同样的偏移要转 30°,按错了面板会歪到读不了。
   位置都是 `HomeVolume.kt` / `PlayStage.kt` 里的常量,真机上调数值就行。
 - **示波器用 2D 面板而不是 3D 网格**:演奏时正前方的音高轨迹、波形、音量柱都画在 `AttachmentPanel` 的 Canvas 上。
   音高/音量由每帧逻辑写进 `ScopeTrace`,波形由音频线程写,面板每 33 ms 拷一份快照再画。
@@ -41,7 +43,7 @@ PICO OS 6 的 Spatial SDK(Kotlin)应用。一台用代码搭出来的特雷门�
 | `content/ThereminSystem.kt` | 每帧逻辑:取手部关节 → 算手到天线的最近距离 → 更新声音和画面 → 双手握拳抓桌(高度、距离、朝向)→ 刷新面板遥测 |
 | `content/HudPanel.kt` | 共享空间的两块面板:左斜前方的控制台(读数、曲目下拉框、音域两个下拉框并排、两个滑块、演示/静音)和正前方的动作面板(开始演奏 / 游戏模式);另有演奏时的紧凑面板 |
 | `content/ScopePanel.kt` | 演奏时正前方的示波器:音高轨迹(横轴时间、竖轴音高)+ 音名/频率 + 音量柱 + 波形条 |
-| `content/PlayStage.kt` | 演奏 Stage:在用户身前搭一张小桌(演奏用),挂紧凑面板,上报生命周期 |
+| `content/PlayStage.kt` | 演奏 Stage:在用户身前搭一张小桌(演奏用),挂示波器和紧凑面板,上报生命周期;面板只在 Stage 打开后才声明(否则会飘在共享空间) |
 | `content/PlayPlacement.kt` | 小桌的摆放:相对双脚的位置/角度、默认值、范围和 SharedPreferences 记忆(`TablePose` 是纯 Kotlin) |
 | `content/ThereminSession.kt` | 进程内共享状态(设置、Stage 是否打开、遥测) |
 | `engine/ThereminEngine.kt` | 引擎:取手上离天线最近的部位到两根天线的距离,变成声音参数和遥测 |

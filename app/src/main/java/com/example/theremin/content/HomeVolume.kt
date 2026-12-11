@@ -36,15 +36,19 @@ private const val HAND_TRACKING_REQUEST_CODE = 4101
 private const val SHARED_TABLE_Y = -0.25f
 private const val SHARED_COLUMN_LENGTH = 0.25f
 
-/**
- * 控制台挂在桌子左侧、稍微靠前,并且朝用户转一点,所以叫"左斜前方"。
- * 位置是相对桌面中心的(米),真机上不合适就改这三个数。
- */
-private val CONSOLE_POSITION = Vector3(-0.40f, 0.44f, 0.02f)
-private const val CONSOLE_YAW = -0.35f
+/** 共享空间里用户离窗口多远(米):体积窗口默认在正前方约 1.75 米处。 */
+private const val SHARED_USER_DISTANCE_M = 1.75f
 
-/** 正前方那块:只有"开始演奏 / 游戏模式",放在视线高度,不转。 */
-private val ACTIONS_POSITION = Vector3(0.10f, 0.52f, -0.14f)
+/** 在"朝向用户"的基础上再多转多少(弧度),两块面板一正一反,围成弧形。 */
+private const val CONSOLE_EXTRA_YAW = 0.16f
+
+/**
+ * 两块面板围在用户面前:控制台在左边、按钮面板在右边,各自向用户转过去一点,
+ * 形成一个浅浅的弧形(cockpit),而不是并排贴在同一张平面上。
+ * 位置是相对桌面中心的(米);朝向按"用户在两米外"来算,转多了会歪到读不了。
+ */
+private val CONSOLE_POSITION = Vector3(-0.34f, 0.38f, 0.10f)
+private val ACTIONS_POSITION = Vector3(0.30f, 0.44f, -0.02f)
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
@@ -146,8 +150,17 @@ fun HomeVolume() {
                 refs,
                 columnLength = SHARED_COLUMN_LENGTH,
                 panels = listOf(
-                    PanelAttachment(ThereminSession.SHARED_HUD_PANEL_ID, CONSOLE_POSITION, CONSOLE_YAW),
-                    PanelAttachment(ThereminSession.ACTIONS_PANEL_ID, ACTIONS_POSITION),
+                    PanelAttachment(
+                        ThereminSession.SHARED_HUD_PANEL_ID,
+                        CONSOLE_POSITION,
+                        // 比"严格朝向用户"多转一点,让两块面板围成一个浅弧形
+                        yawFacingUser(CONSOLE_POSITION, SHARED_USER_DISTANCE_M) + CONSOLE_EXTRA_YAW,
+                    ),
+                    PanelAttachment(
+                        ThereminSession.ACTIONS_PANEL_ID,
+                        ACTIONS_POSITION,
+                        yawFacingUser(ACTIONS_POSITION, SHARED_USER_DISTANCE_M) - CONSOLE_EXTRA_YAW,
+                    ),
                 ),
             )
             refs.root?.components[TransformComponent::class.java]?.setPosition(Vector3(0f, SHARED_TABLE_Y, 0f))

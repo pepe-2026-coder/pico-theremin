@@ -327,8 +327,10 @@ fun PlayHudPanel() {
 
         // 操作区:音色按钮和"结束演奏"之间隔着一行提示文字,不会连带点错
         Spacer(Modifier.height(GROUP_GAP))
-        TimbreSelector(contentPadding = PLAY_BUTTON_PADDING)
-        Spacer(Modifier.height(CONTROL_GAP))
+        if (Timbre.enabled.size > 1) {
+            TimbreSelector(contentPadding = PLAY_BUTTON_PADDING)
+            Spacer(Modifier.height(CONTROL_GAP))
+        }
         Text(
             "双手握拳抓住桌面,可调高度和角度",
             style = PicoTheme.typography.bodyMedium,

@@ -38,7 +38,15 @@ private val DEFAULT_PLAY_POSE =
  * 仍在机箱顶面(桌面以上 10 厘米)之上,不会被机箱挡住。
  */
 internal const val HUD_WIDTH_DP = 640
-internal const val HUD_HEIGHT_DP = 660
+
+/** 演奏时人离桌面中心约 0.55 米,和摆放的默认距离一致。 */
+private const val PLAY_USER_DISTANCE_M = 0.55f
+
+/**
+ * 控制台的高度:六行读数 + 曲目 + 音域 + 两个滑块 + 两个开关,算下来约 720dp。
+ * 少给 80dp 时最后一行(演示/静音)会被裁掉,所以留一点余量。
+ */
+internal const val HUD_HEIGHT_DP = 760
 
 /** 正前方那块只放两个按钮,小一点。 */
 internal const val ACTIONS_WIDTH_DP = 360
@@ -49,16 +57,19 @@ internal const val ACTIONS_HEIGHT_DP = 240
  * 比原来宽 70dp:四个 56dp 高的音色按钮一行约 472dp(Max 尺寸最窄 104dp 一个),两侧各留 20dp,再留一点余量;
  * 高 20dp:按钮之间的间隔。
  */
-private const val PLAY_HUD_WIDTH_DP = 540
-private const val PLAY_HUD_HEIGHT_DP = 460
+private const val PLAY_HUD_WIDTH_DP = 440
+private const val PLAY_HUD_HEIGHT_DP = 360
 
-/** 紧凑面板挂在左下,别挡正前方的示波器。 */
-private val PLAY_HUD_POSITION = Vector3(-0.52f, 0.30f, -0.18f)
+/** 紧凑面板挂在左下角的视野里,别挡正前方的示波器。 */
+private val PLAY_HUD_POSITION = Vector3(-0.32f, 0.22f, -0.52f)
 
-/** 正前方的示波器:音高轨迹 + 波形 + 音量柱。 */
-private const val SCOPE_WIDTH_DP = 720
-private const val SCOPE_HEIGHT_DP = 420
-private val SCOPE_POSITION = Vector3(0f, 0.56f, -0.30f)
+/**
+ * 正前方的示波器:音高轨迹 + 波形 + 音量柱。
+ * 别放太近:0.3 米内会占掉半个视野,1 米出头刚好能一眼看全。
+ */
+private const val SCOPE_WIDTH_DP = 560
+private const val SCOPE_HEIGHT_DP = 330
+private val SCOPE_POSITION = Vector3(0f, 0.58f, -0.60f)
 
 /**
  * 演奏用的 Stage(Full Space)。
@@ -97,11 +108,15 @@ fun PlayStage() {
     SpatialView(
         modifier = Modifier.fillMaxSize(),
         attachments = {
-            AttachmentPanel(ThereminSession.PLAY_HUD_PANEL_ID, size = hudSize) {
-                PlayHudPanel()
-            }
-            AttachmentPanel(ThereminSession.SCOPE_PANEL_ID, size = scopeSize) {
-                ScopePanel()
+            // Stage 的内容在应用启动时就会被组合出来,但这时候还没挂到演奏场景里,
+            // 面板会飘在共享空间的原点。所以只在 Stage 真正打开之后才声明它们。
+            if (ThereminSession.stageOpen.value) {
+                AttachmentPanel(ThereminSession.PLAY_HUD_PANEL_ID, size = hudSize) {
+                    PlayHudPanel()
+                }
+                AttachmentPanel(ThereminSession.SCOPE_PANEL_ID, size = scopeSize) {
+                    ScopePanel()
+                }
             }
         },
         initial = { content, attachments ->
@@ -114,8 +129,16 @@ fun PlayStage() {
                 refs,
                 columnLength = pose.y - ThereminLayout.TABLE_TOP_THICKNESS - ThereminLayout.BASE_THICKNESS,
                 panels = listOf(
-                    PanelAttachment(ThereminSession.PLAY_HUD_PANEL_ID, PLAY_HUD_POSITION),
-                    PanelAttachment(ThereminSession.SCOPE_PANEL_ID, SCOPE_POSITION),
+                    PanelAttachment(
+                        ThereminSession.PLAY_HUD_PANEL_ID,
+                        PLAY_HUD_POSITION,
+                        yawFacingUser(PLAY_HUD_POSITION, PLAY_USER_DISTANCE_M),
+                    ),
+                    PanelAttachment(
+                        ThereminSession.SCOPE_PANEL_ID,
+                        SCOPE_POSITION,
+                        yawFacingUser(SCOPE_POSITION, PLAY_USER_DISTANCE_M),
+                    ),
                 ),
             )
             refs.root?.components[TransformComponent::class.java]?.apply {
