@@ -39,16 +39,12 @@ private const val SHARED_COLUMN_LENGTH = 0.25f
 /** 共享空间里用户离窗口多远(米):体积窗口默认在正前方约 1.75 米处。 */
 private const val SHARED_USER_DISTANCE_M = 1.75f
 
-/** 在"朝向用户"的基础上再多转多少(弧度),两块面板一正一反,围成弧形。 */
-private const val CONSOLE_EXTRA_YAW = 0.16f
 
 /**
- * 两块面板围在用户面前:控制台在左边、按钮面板在右边,各自向用户转过去一点,
- * 形成一个浅浅的弧形(cockpit),而不是并排贴在同一张平面上。
- * 位置是相对桌面中心的(米);朝向按"用户在两米外"来算,转多了会歪到读不了。
+ * 面板挂在乐器正上方居中。位置是相对桌面中心的(米);朝向按"用户在两米外"算,
+ * 居中的一块其实不用转,留着这个函数是为了以后挪位置时自动跟着转。
  */
-private val CONSOLE_POSITION = Vector3(0f, 0.46f, -0.10f)
-private val ACTIONS_POSITION = Vector3(0f, 0.90f, -0.10f)
+private val HUD_POSITION = Vector3(0f, 0.80f, -0.12f)
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
@@ -72,7 +68,7 @@ fun HomeVolume() {
     val consoleSize = with(density) {
         IntSize(HUD_WIDTH_DP.dp.roundToPx(), HUD_HEIGHT_DP.dp.roundToPx())
     }
-    val actionsSize = with(density) { IntSize(ACTIONS_WIDTH_DP.dp.roundToPx(), ACTIONS_HEIGHT_DP.dp.roundToPx()) }
+
     val stageOpen = ThereminSession.stageOpen.value
     val stopRequested = ThereminSession.stopRequested.value
 
@@ -137,10 +133,7 @@ fun HomeVolume() {
         modifier = Modifier.fillMaxSize(),
         attachments = {
             AttachmentPanel(ThereminSession.SHARED_HUD_PANEL_ID, size = consoleSize) {
-                ConsolePanel()
-            }
-            AttachmentPanel(ThereminSession.ACTIONS_PANEL_ID, size = actionsSize) {
-                ActionsPanel()
+                HudPanel()
             }
         },
         initial = { content, attachments ->
@@ -152,13 +145,8 @@ fun HomeVolume() {
                 panels = listOf(
                     PanelAttachment(
                         ThereminSession.SHARED_HUD_PANEL_ID,
-                        CONSOLE_POSITION,
-                        yawFacingUser(CONSOLE_POSITION, SHARED_USER_DISTANCE_M) + CONSOLE_EXTRA_YAW,
-                    ),
-                    PanelAttachment(
-                        ThereminSession.ACTIONS_PANEL_ID,
-                        ACTIONS_POSITION,
-                        yawFacingUser(ACTIONS_POSITION, SHARED_USER_DISTANCE_M) - CONSOLE_EXTRA_YAW,
+                        HUD_POSITION,
+                        yawFacingUser(HUD_POSITION, SHARED_USER_DISTANCE_M),
                     ),
                 ),
             )

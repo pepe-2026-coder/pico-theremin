@@ -37,7 +37,7 @@ private val DEFAULT_PLAY_POSE =
  * 面板中心仍在桌面中心上方 0.5 米(见 HomeVolume),所以底边比原来低 7 厘米,
  * 仍在机箱顶面(桌面以上 10 厘米)之上,不会被机箱挡住。
  */
-internal const val HUD_WIDTH_DP = 760
+internal const val HUD_WIDTH_DP = 900
 
 /** 演奏时人离桌面中心约 0.55 米,和摆放的默认距离一致。 */
 private const val PLAY_USER_DISTANCE_M = 0.55f
@@ -46,11 +46,8 @@ private const val PLAY_USER_DISTANCE_M = 0.55f
  * 控制台的高度:六行读数 + 曲目 + 音域 + 两个滑块 + 两个开关,算下来约 720dp。
  * 少给 80dp 时最后一行(演示/静音)会被裁掉,所以留一点余量。
  */
-internal const val HUD_HEIGHT_DP = 640
+internal const val HUD_HEIGHT_DP = 420
 
-/** 正前方那块只放两个按钮,但别做太小:空间应用里面板可以给足。 */
-internal const val ACTIONS_WIDTH_DP = 700
-internal const val ACTIONS_HEIGHT_DP = 200
 
 /**
  * 演奏时的紧凑面板:只留读数和"结束演奏",不挡视野。
