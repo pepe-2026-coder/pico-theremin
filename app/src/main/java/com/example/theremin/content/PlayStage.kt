@@ -12,14 +12,25 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.theremin.engine.ThereminLayout
 import com.pico.spatial.core.ecs.TransformComponent
+import com.pico.spatial.core.math.Quat
 import com.pico.spatial.core.math.Vector3
 import com.pico.spatial.ui.foundation.content.SpatialView
 
 /** 演奏时桌面的默认高度(米)。没有头部位姿可用,取 1.0 米(腰部),可以双手抓桌调整。 */
 const val DEFAULT_TABLE_HEIGHT = 1.0f
 
-/** 演奏时桌面离用户的默认距离(米),半臂远。 */
-const val DEFAULT_TABLE_DISTANCE = 0.40f
+/**
+ * 演奏时桌面中心离双脚的默认距离(米)。
+ *
+ * 桌面进深 0.40 米,所以桌沿只比桌面中心近 0.20 米:按 0.40 米摆的时候桌沿正好压在肚子上
+ * (Stage 原点是用户双脚,离身体正面只有十几厘米),每次都得先把桌子往外拉。
+ * 0.55 米时桌沿离身体还有约 0.20 米,站着手能够到两根天线,也不挡身体。
+ */
+const val DEFAULT_TABLE_DISTANCE = 0.55f
+
+/** 第一次演奏(还没有存过用户调好的位置)时小桌的摆放:正前方、不转向。 */
+private val DEFAULT_PLAY_POSE =
+    TablePose(0f, DEFAULT_TABLE_HEIGHT, -DEFAULT_TABLE_DISTANCE, 0f)
 
 /**
  * 共享空间的控制面板。高度按"控件 56dp 高、相邻控件间隔 16dp"排完之后还留一点余量。
@@ -43,7 +54,8 @@ private val PLAY_HUD_POSITION = Vector3(-0.24f, 0.46f, -0.20f)
  *
  * Stage 的坐标原点是打开那一刻用户脚下所在的位置,−Z 是用户当时的正前方。
  * 这里搭一张小桌,桌面中心放在用户正前方 [DEFAULT_TABLE_DISTANCE] 米、高 [DEFAULT_TABLE_HEIGHT] 米处,
- * 特雷门琴坐在桌上。Stage 里不放别的东西。
+ * 特雷门琴坐在桌上。用户用双手抓桌调过位置之后,下一次打开直接摆回上次调好的地方。
+ * Stage 里不放别的东西。
  */
 @Composable
 fun PlayStage() {
@@ -63,6 +75,8 @@ fun PlayStage() {
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
             ThereminSession.stageOpen.value = false
+            // 演奏中途结束(还在抓桌)时也要把当前摆放记下来
+            PlayPlacement.saveFrom(ThereminSession.playRefs?.root)
             ThereminSession.playRefs?.root?.destroy()
             ThereminSession.playRefs = null
         }
@@ -76,17 +90,21 @@ fun PlayStage() {
             }
         },
         initial = { content, attachments ->
+            // 上次调好的摆放;第一次演奏用默认值(正前方,不转向)
+            val pose = PlayPlacement.load() ?: DEFAULT_PLAY_POSE
             val refs = ThereminSceneRefs()
             buildThereminRig(
                 content,
                 attachments,
                 refs,
                 ThereminSession.PLAY_HUD_PANEL_ID,
-                columnLength = DEFAULT_TABLE_HEIGHT - ThereminLayout.TABLE_TOP_THICKNESS - ThereminLayout.BASE_THICKNESS,
+                columnLength = pose.y - ThereminLayout.TABLE_TOP_THICKNESS - ThereminLayout.BASE_THICKNESS,
                 hudPosition = PLAY_HUD_POSITION,
             )
-            refs.root?.components[TransformComponent::class.java]
-                ?.setPosition(Vector3(0f, DEFAULT_TABLE_HEIGHT, -DEFAULT_TABLE_DISTANCE))
+            refs.root?.components[TransformComponent::class.java]?.apply {
+                setPosition(Vector3(pose.x, pose.y, pose.z))
+                setQuaternion(Quat(Vector3(0f, 1f, 0f), pose.yaw))
+            }
             ThereminSession.playRefs = refs
         },
     )

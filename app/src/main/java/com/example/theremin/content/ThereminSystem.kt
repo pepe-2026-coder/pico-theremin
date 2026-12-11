@@ -57,7 +57,6 @@ class ThereminSystem : System() {
 
     // 抓桌状态
     private var grabbing = false
-    private var rigYaw = 0f
     private var grabMid = Vector3.ZERO
     private var grabAngle = 0f
     private var grabRigPosition = Vector3.ZERO
@@ -258,9 +257,10 @@ class ThereminSystem : System() {
                 )
                 grabAngle = atan2(rightPalm.z - leftPalm.z, rightPalm.x - leftPalm.x)
                 grabRigPosition = table
-                grabRigYaw = rigYaw
+                // 桌子可能恢复成了上次调好的角度,所以从当前朝向起算,不要假设是 0
+                grabRigYaw = transform.quaternion.toEulerAngles().yaw
                 refs.setGrabHighlight(true)
-                Log.i(TAG, "grab start at y=${table.y} z=${table.z}")
+                Log.i(TAG, "grab start at y=${table.y} z=${table.z} yaw=$grabRigYaw")
             }
         }
         if (!grabbing) return
@@ -269,17 +269,19 @@ class ThereminSystem : System() {
         val midY = (leftPalm.y + rightPalm.y) / 2f
         val midZ = (leftPalm.z + rightPalm.z) / 2f
         val newPosition = Vector3(
-            (grabRigPosition.x + midX - grabMid.x).coerceIn(-MAX_TABLE_SIDE_M, MAX_TABLE_SIDE_M),
-            (grabRigPosition.y + midY - grabMid.y).coerceIn(MIN_TABLE_HEIGHT, MAX_TABLE_HEIGHT),
-            (grabRigPosition.z + midZ - grabMid.z).coerceIn(-MAX_TABLE_DISTANCE, -MIN_TABLE_DISTANCE),
+            (grabRigPosition.x + midX - grabMid.x).coerceIn(-PlayPlacement.MAX_SIDE_M, PlayPlacement.MAX_SIDE_M),
+            (grabRigPosition.y + midY - grabMid.y)
+                .coerceIn(PlayPlacement.MIN_HEIGHT_M, PlayPlacement.MAX_HEIGHT_M),
+            (grabRigPosition.z + midZ - grabMid.z)
+                .coerceIn(-PlayPlacement.MAX_DISTANCE_M, -PlayPlacement.MIN_DISTANCE_M),
         )
         var delta = atan2(rightPalm.z - leftPalm.z, rightPalm.x - leftPalm.x) - grabAngle
         while (delta > PI.toFloat()) delta -= 2f * PI.toFloat()
         while (delta < -PI.toFloat()) delta += 2f * PI.toFloat()
-        rigYaw = grabRigYaw - delta
+        val yaw = grabRigYaw - delta
 
         transform.setPosition(newPosition)
-        transform.setQuaternion(Quat(Vector3(0f, 1f, 0f), rigYaw))
+        transform.setQuaternion(Quat(Vector3(0f, 1f, 0f), yaw))
         refs.setColumnLength(newPosition.y - ThereminLayout.TABLE_TOP_THICKNESS - ThereminLayout.BASE_THICKNESS)
     }
 
@@ -287,6 +289,8 @@ class ThereminSystem : System() {
         if (!grabbing) return
         grabbing = false
         refs.setGrabHighlight(false)
+        // 记住这次调好的位置,下次打开演奏 Stage 直接摆回来
+        PlayPlacement.saveFrom(refs.root)
         Log.i(TAG, "grab end")
     }
 
@@ -443,11 +447,5 @@ class ThereminSystem : System() {
 
         /** 开始抓取和松手都要连续满足这么多帧才生效(防抖)。 */
         const val GRAB_DEBOUNCE_FRAMES = 3
-
-        const val MIN_TABLE_HEIGHT = 0.45f
-        const val MAX_TABLE_HEIGHT = 1.60f
-        const val MIN_TABLE_DISTANCE = 0.20f
-        const val MAX_TABLE_DISTANCE = 1.00f
-        const val MAX_TABLE_SIDE_M = 0.80f
     }
 }
