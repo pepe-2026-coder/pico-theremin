@@ -1,0 +1,276 @@
+{
+  "outDir": "app/src/main/assets/instruments",
+  "cacheDir": "downloads/instruments",
+  "instruments": {
+    "erhu": [
+      {
+        "url": "https://raw.githubusercontent.com/sfzinstruments/aliexpress-erhu/main/Samples/sus/erhu_a5_sus_rr1.wav",
+        "midi": 69,
+        "license": "CC0 1.0",
+        "attribution": "Erhu samples by D. Smolken / sfzinstruments (github.com/sfzinstruments/aliexpress-erhu), CC0"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/sfzinstruments/aliexpress-erhu/main/Samples/sus/erhu_ab5_sus_rr1.wav",
+        "midi": 68,
+        "license": "CC0 1.0",
+        "attribution": "Erhu samples by D. Smolken / sfzinstruments (github.com/sfzinstruments/aliexpress-erhu), CC0"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/sfzinstruments/aliexpress-erhu/main/Samples/sus/erhu_ab6_sus_rr1.wav",
+        "midi": 80,
+        "license": "CC0 1.0",
+        "attribution": "Erhu samples by D. Smolken / sfzinstruments (github.com/sfzinstruments/aliexpress-erhu), CC0"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/sfzinstruments/aliexpress-erhu/main/Samples/sus/erhu_a6_sus_rr1.wav",
+        "midi": 81,
+        "license": "CC0 1.0",
+        "attribution": "Erhu samples by D. Smolken / sfzinstruments (github.com/sfzinstruments/aliexpress-erhu), CC0"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/sfzinstruments/aliexpress-erhu/main/Samples/sus/erhu_bb5_sus_rr1.wav",
+        "midi": 70,
+        "license": "CC0 1.0",
+        "attribution": "Erhu samples by D. Smolken / sfzinstruments (github.com/sfzinstruments/aliexpress-erhu), CC0"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/sfzinstruments/aliexpress-erhu/main/Samples/sus/erhu_b5_sus_rr1.wav",
+        "midi": 71,
+        "license": "CC0 1.0",
+        "attribution": "Erhu samples by D. Smolken / sfzinstruments (github.com/sfzinstruments/aliexpress-erhu), CC0"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/sfzinstruments/aliexpress-erhu/main/Samples/sus/erhu_c6_sus_rr1.wav",
+        "midi": 72,
+        "license": "CC0 1.0",
+        "attribution": "Erhu samples by D. Smolken / sfzinstruments (github.com/sfzinstruments/aliexpress-erhu), CC0"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/sfzinstruments/aliexpress-erhu/main/Samples/sus/erhu_db6_sus_rr1.wav",
+        "midi": 73,
+        "license": "CC0 1.0",
+        "attribution": "Erhu samples by D. Smolken / sfzinstruments (github.com/sfzinstruments/aliexpress-erhu), CC0"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/sfzinstruments/aliexpress-erhu/main/Samples/sus/erhu_d5_sus_rr1.wav",
+        "midi": 62,
+        "license": "CC0 1.0",
+        "attribution": "Erhu samples by D. Smolken / sfzinstruments (github.com/sfzinstruments/aliexpress-erhu), CC0"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/sfzinstruments/aliexpress-erhu/main/Samples/sus/erhu_d6_sus_rr1.wav",
+        "midi": 74,
+        "license": "CC0 1.0",
+        "attribution": "Erhu samples by D. Smolken / sfzinstruments (github.com/sfzinstruments/aliexpress-erhu), CC0"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/sfzinstruments/aliexpress-erhu/main/Samples/sus/erhu_e5_sus_rr1.wav",
+        "midi": 64,
+        "license": "CC0 1.0",
+        "attribution": "Erhu samples by D. Smolken / sfzinstruments (github.com/sfzinstruments/aliexpress-erhu), CC0"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/sfzinstruments/aliexpress-erhu/main/Samples/sus/erhu_eb5_sus_rr1.wav",
+        "midi": 63,
+        "license": "CC0 1.0",
+        "attribution": "Erhu samples by D. Smolken / sfzinstruments (github.com/sfzinstruments/aliexpress-erhu), CC0"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/sfzinstruments/aliexpress-erhu/main/Samples/sus/erhu_eb6_sus_rr1.wav",
+        "midi": 75,
+        "license": "CC0 1.0",
+        "attribution": "Erhu samples by D. Smolken / sfzinstruments (github.com/sfzinstruments/aliexpress-erhu), CC0"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/sfzinstruments/aliexpress-erhu/main/Samples/sus/erhu_e6_sus_rr1.wav",
+        "midi": 76,
+        "license": "CC0 1.0",
+        "attribution": "Erhu samples by D. Smolken / sfzinstruments (github.com/sfzinstruments/aliexpress-erhu), CC0"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/sfzinstruments/aliexpress-erhu/main/Samples/sus/erhu_f5_sus_rr1.wav",
+        "midi": 65,
+        "license": "CC0 1.0",
+        "attribution": "Erhu samples by D. Smolken / sfzinstruments (github.com/sfzinstruments/aliexpress-erhu), CC0"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/sfzinstruments/aliexpress-erhu/main/Samples/sus/erhu_f6_sus_rr1.wav",
+        "midi": 77,
+        "license": "CC0 1.0",
+        "attribution": "Erhu samples by D. Smolken / sfzinstruments (github.com/sfzinstruments/aliexpress-erhu), CC0"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/sfzinstruments/aliexpress-erhu/main/Samples/sus/erhu_gb5_sus_rr1.wav",
+        "midi": 66,
+        "license": "CC0 1.0",
+        "attribution": "Erhu samples by D. Smolken / sfzinstruments (github.com/sfzinstruments/aliexpress-erhu), CC0"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/sfzinstruments/aliexpress-erhu/main/Samples/sus/erhu_gb6_sus_rr1.wav",
+        "midi": 78,
+        "license": "CC0 1.0",
+        "attribution": "Erhu samples by D. Smolken / sfzinstruments (github.com/sfzinstruments/aliexpress-erhu), CC0"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/sfzinstruments/aliexpress-erhu/main/Samples/sus/erhu_g5_sus_rr1.wav",
+        "midi": 67,
+        "license": "CC0 1.0",
+        "attribution": "Erhu samples by D. Smolken / sfzinstruments (github.com/sfzinstruments/aliexpress-erhu), CC0"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/sfzinstruments/aliexpress-erhu/main/Samples/sus/erhu_g6_sus_rr1.wav",
+        "midi": 79,
+        "license": "CC0 1.0",
+        "attribution": "Erhu samples by D. Smolken / sfzinstruments (github.com/sfzinstruments/aliexpress-erhu), CC0"
+      }
+    ],
+    "violin": [
+      {
+        "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/master/Strings/Solo%20Violin/Arco%20Vib/LLVln_ArcoVib_G3_p.wav",
+        "midi": 55,
+        "license": "CC0 1.0",
+        "attribution": "VSCO-2 CE, recorded by Sam Gossner & Simon Dalzell (github.com/sgossner/VSCO-2-CE), CC0"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/master/Strings/Solo%20Violin/Arco%20Vib/LLVln_ArcoVib_C4_p.wav",
+        "midi": 60,
+        "license": "CC0 1.0",
+        "attribution": "VSCO-2 CE, recorded by Sam Gossner & Simon Dalzell (github.com/sgossner/VSCO-2-CE), CC0"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/master/Strings/Solo%20Violin/Arco%20Vib/LLVln_ArcoVib_E4_p.wav",
+        "midi": 64,
+        "license": "CC0 1.0",
+        "attribution": "VSCO-2 CE, recorded by Sam Gossner & Simon Dalzell (github.com/sgossner/VSCO-2-CE), CC0"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/master/Strings/Solo%20Violin/Arco%20Vib/LLVln_ArcoVib_A4_p.wav",
+        "midi": 69,
+        "license": "CC0 1.0",
+        "attribution": "VSCO-2 CE, recorded by Sam Gossner & Simon Dalzell (github.com/sgossner/VSCO-2-CE), CC0"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/master/Strings/Solo%20Violin/Arco%20Vib/LLVln_ArcoVib_C5_p.wav",
+        "midi": 72,
+        "license": "CC0 1.0",
+        "attribution": "VSCO-2 CE, recorded by Sam Gossner & Simon Dalzell (github.com/sgossner/VSCO-2-CE), CC0"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/master/Strings/Solo%20Violin/Arco%20Vib/LLVln_ArcoVib_E5_p.wav",
+        "midi": 76,
+        "license": "CC0 1.0",
+        "attribution": "VSCO-2 CE, recorded by Sam Gossner & Simon Dalzell (github.com/sgossner/VSCO-2-CE), CC0"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/master/Strings/Solo%20Violin/Arco%20Vib/LLVln_ArcoVib_G5_p.wav",
+        "midi": 79,
+        "license": "CC0 1.0",
+        "attribution": "VSCO-2 CE, recorded by Sam Gossner & Simon Dalzell (github.com/sgossner/VSCO-2-CE), CC0"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/master/Strings/Solo%20Violin/Arco%20Vib/LLVln_ArcoVib_C6_p.wav",
+        "midi": 84,
+        "license": "CC0 1.0",
+        "attribution": "VSCO-2 CE, recorded by Sam Gossner & Simon Dalzell (github.com/sgossner/VSCO-2-CE), CC0"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/master/Strings/Solo%20Violin/Arco%20Vib/LLVln_ArcoVib_G6_p.wav",
+        "midi": 91,
+        "license": "CC0 1.0",
+        "attribution": "VSCO-2 CE, recorded by Sam Gossner & Simon Dalzell (github.com/sgossner/VSCO-2-CE), CC0"
+      }
+    ],
+    "dizi": [
+      {
+        "url": "https://cdn.freesound.org/previews/384/384948_5093019-hq.mp3",
+        "midi": 89,
+        "license": "CC0 1.0",
+        "attribution": "Dizi samples by Hypnotriod (freesound.org), CC0"
+      },
+      {
+        "url": "https://cdn.freesound.org/previews/384/384949_5093019-hq.mp3",
+        "midi": 90,
+        "license": "CC0 1.0",
+        "attribution": "Dizi samples by Hypnotriod (freesound.org), CC0"
+      },
+      {
+        "url": "https://cdn.freesound.org/previews/384/384950_5093019-hq.mp3",
+        "midi": 87,
+        "license": "CC0 1.0",
+        "attribution": "Dizi samples by Hypnotriod (freesound.org), CC0"
+      },
+      {
+        "url": "https://cdn.freesound.org/previews/384/384951_5093019-hq.mp3",
+        "midi": 88,
+        "license": "CC0 1.0",
+        "attribution": "Dizi samples by Hypnotriod (freesound.org), CC0"
+      },
+      {
+        "url": "https://cdn.freesound.org/previews/384/384952_5093019-hq.mp3",
+        "midi": 91,
+        "license": "CC0 1.0",
+        "attribution": "Dizi samples by Hypnotriod (freesound.org), CC0"
+      },
+      {
+        "url": "https://cdn.freesound.org/previews/384/384953_5093019-hq.mp3",
+        "midi": 80,
+        "license": "CC0 1.0",
+        "attribution": "Dizi samples by Hypnotriod (freesound.org), CC0"
+      },
+      {
+        "url": "https://cdn.freesound.org/previews/384/384954_5093019-hq.mp3",
+        "midi": 79,
+        "license": "CC0 1.0",
+        "attribution": "Dizi samples by Hypnotriod (freesound.org), CC0"
+      },
+      {
+        "url": "https://cdn.freesound.org/previews/384/384955_5093019-hq.mp3",
+        "midi": 78,
+        "license": "CC0 1.0",
+        "attribution": "Dizi samples by Hypnotriod (freesound.org), CC0"
+      },
+      {
+        "url": "https://cdn.freesound.org/previews/384/384956_5093019-hq.mp3",
+        "midi": 77,
+        "license": "CC0 1.0",
+        "attribution": "Dizi samples by Hypnotriod (freesound.org), CC0"
+      },
+      {
+        "url": "https://cdn.freesound.org/previews/384/384957_5093019-hq.mp3",
+        "midi": 84,
+        "license": "CC0 1.0",
+        "attribution": "Dizi samples by Hypnotriod (freesound.org), CC0"
+      },
+      {
+        "url": "https://cdn.freesound.org/previews/384/384958_5093019-hq.mp3",
+        "midi": 83,
+        "license": "CC0 1.0",
+        "attribution": "Dizi samples by Hypnotriod (freesound.org), CC0"
+      },
+      {
+        "url": "https://cdn.freesound.org/previews/384/384959_5093019-hq.mp3",
+        "midi": 82,
+        "license": "CC0 1.0",
+        "attribution": "Dizi samples by Hypnotriod (freesound.org), CC0"
+      },
+      {
+        "url": "https://cdn.freesound.org/previews/384/384960_5093019-hq.mp3",
+        "midi": 81,
+        "license": "CC0 1.0",
+        "attribution": "Dizi samples by Hypnotriod (freesound.org), CC0"
+      },
+      {
+        "url": "https://cdn.freesound.org/previews/384/384961_5093019-hq.mp3",
+        "midi": 86,
+        "license": "CC0 1.0",
+        "attribution": "Dizi samples by Hypnotriod (freesound.org), CC0"
+      },
+      {
+        "url": "https://cdn.freesound.org/previews/384/384962_5093019-hq.mp3",
+        "midi": 85,
+        "license": "CC0 1.0",
+        "attribution": "Dizi samples by Hypnotriod (freesound.org), CC0"
+      }
+    ]
+  }
+}

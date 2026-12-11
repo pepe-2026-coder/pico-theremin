@@ -1,0 +1,155 @@
+{
+  "sampleRate": 48000,
+  "zones": [
+    {
+      "midi": 77,
+      "file": "77_8.wav",
+      "baseHz": 701.189,
+      "loopStart": 7200,
+      "loopEnd": 55187,
+      "url": "https://cdn.freesound.org/previews/384/384956_5093019-hq.mp3",
+      "license": "CC0 1.0",
+      "attribution": "Dizi samples by Hypnotriod (freesound.org), CC0"
+    },
+    {
+      "midi": 78,
+      "file": "78_7.wav",
+      "baseHz": 743.231,
+      "loopStart": 7200,
+      "loopEnd": 55185,
+      "url": "https://cdn.freesound.org/previews/384/384955_5093019-hq.mp3",
+      "license": "CC0 1.0",
+      "attribution": "Dizi samples by Hypnotriod (freesound.org), CC0"
+    },
+    {
+      "midi": 79,
+      "file": "79_6.wav",
+      "baseHz": 786.495,
+      "loopStart": 7200,
+      "loopEnd": 55170,
+      "url": "https://cdn.freesound.org/previews/384/384954_5093019-hq.mp3",
+      "license": "CC0 1.0",
+      "attribution": "Dizi samples by Hypnotriod (freesound.org), CC0"
+    },
+    {
+      "midi": 80,
+      "file": "80_5.wav",
+      "baseHz": 833.165,
+      "loopStart": 7200,
+      "loopEnd": 55191,
+      "url": "https://cdn.freesound.org/previews/384/384953_5093019-hq.mp3",
+      "license": "CC0 1.0",
+      "attribution": "Dizi samples by Hypnotriod (freesound.org), CC0"
+    },
+    {
+      "midi": 81,
+      "file": "81_12.wav",
+      "baseHz": 882.648,
+      "loopStart": 7200,
+      "loopEnd": 55219,
+      "url": "https://cdn.freesound.org/previews/384/384960_5093019-hq.mp3",
+      "license": "CC0 1.0",
+      "attribution": "Dizi samples by Hypnotriod (freesound.org), CC0"
+    },
+    {
+      "midi": 82,
+      "file": "82_11.wav",
+      "baseHz": 935.187,
+      "loopStart": 7200,
+      "loopEnd": 55190,
+      "url": "https://cdn.freesound.org/previews/384/384959_5093019-hq.mp3",
+      "license": "CC0 1.0",
+      "attribution": "Dizi samples by Hypnotriod (freesound.org), CC0"
+    },
+    {
+      "midi": 83,
+      "file": "83_10.wav",
+      "baseHz": 990.234,
+      "loopStart": 7200,
+      "loopEnd": 55189,
+      "url": "https://cdn.freesound.org/previews/384/384958_5093019-hq.mp3",
+      "license": "CC0 1.0",
+      "attribution": "Dizi samples by Hypnotriod (freesound.org), CC0"
+    },
+    {
+      "midi": 84,
+      "file": "84_9.wav",
+      "baseHz": 1053.678,
+      "loopStart": 7200,
+      "loopEnd": 55215,
+      "url": "https://cdn.freesound.org/previews/384/384957_5093019-hq.mp3",
+      "license": "CC0 1.0",
+      "attribution": "Dizi samples by Hypnotriod (freesound.org), CC0"
+    },
+    {
+      "midi": 85,
+      "file": "85_14.wav",
+      "baseHz": 1116.361,
+      "loopStart": 7200,
+      "loopEnd": 55184,
+      "url": "https://cdn.freesound.org/previews/384/384962_5093019-hq.mp3",
+      "license": "CC0 1.0",
+      "attribution": "Dizi samples by Hypnotriod (freesound.org), CC0"
+    },
+    {
+      "midi": 86,
+      "file": "86_13.wav",
+      "baseHz": 1179.58,
+      "loopStart": 7200,
+      "loopEnd": 55217,
+      "url": "https://cdn.freesound.org/previews/384/384961_5093019-hq.mp3",
+      "license": "CC0 1.0",
+      "attribution": "Dizi samples by Hypnotriod (freesound.org), CC0"
+    },
+    {
+      "midi": 87,
+      "file": "87_2.wav",
+      "baseHz": 1249.642,
+      "loopStart": 7200,
+      "loopEnd": 55214,
+      "url": "https://cdn.freesound.org/previews/384/384950_5093019-hq.mp3",
+      "license": "CC0 1.0",
+      "attribution": "Dizi samples by Hypnotriod (freesound.org), CC0"
+    },
+    {
+      "midi": 88,
+      "file": "88_3.wav",
+      "baseHz": 1340.401,
+      "loopStart": 7200,
+      "loopEnd": 55186,
+      "url": "https://cdn.freesound.org/previews/384/384951_5093019-hq.mp3",
+      "license": "CC0 1.0",
+      "attribution": "Dizi samples by Hypnotriod (freesound.org), CC0"
+    },
+    {
+      "midi": 89,
+      "file": "89_0.wav",
+      "baseHz": 1419.769,
+      "loopStart": 7200,
+      "loopEnd": 55208,
+      "url": "https://cdn.freesound.org/previews/384/384948_5093019-hq.mp3",
+      "license": "CC0 1.0",
+      "attribution": "Dizi samples by Hypnotriod (freesound.org), CC0"
+    },
+    {
+      "midi": 90,
+      "file": "90_1.wav",
+      "baseHz": 1484.028,
+      "loopStart": 7200,
+      "loopEnd": 55199,
+      "url": "https://cdn.freesound.org/previews/384/384949_5093019-hq.mp3",
+      "license": "CC0 1.0",
+      "attribution": "Dizi samples by Hypnotriod (freesound.org), CC0"
+    },
+    {
+      "midi": 91,
+      "file": "91_4.wav",
+      "baseHz": 1578.276,
+      "loopStart": 7200,
+      "loopEnd": 55192,
+      "url": "https://cdn.freesound.org/previews/384/384952_5093019-hq.mp3",
+      "license": "CC0 1.0",
+      "attribution": "Dizi samples by Hypnotriod (freesound.org), CC0"
+    }
+  ]
+}

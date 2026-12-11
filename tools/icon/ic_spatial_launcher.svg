@@ -1,0 +1,204 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- 特雷门琴 / PICO Spatial 应用图标。
+       深色舞台背景上正面摆放一台木质特雷门琴:右侧琥珀色音高竖杆,左侧青色音量环,
+       音高杆向外发出声波。主体落在画面中心约 70% 的区域,圆形遮罩下也安全。 -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0.45" y2="1">
+      <stop offset="0" stop-color="#1A2450"/>
+      <stop offset="0.45" stop-color="#0F1430"/>
+      <stop offset="1" stop-color="#070810"/>
+    </linearGradient>
+
+    <radialGradient id="warmGlow" gradientUnits="userSpaceOnUse" cx="704" cy="282" r="520">
+      <stop offset="0" stop-color="#FF9A2E" stop-opacity="0.30"/>
+      <stop offset="0.45" stop-color="#FF7A10" stop-opacity="0.10"/>
+      <stop offset="1" stop-color="#FF7A10" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="coolGlow" gradientUnits="userSpaceOnUse" cx="250" cy="600" r="440">
+      <stop offset="0" stop-color="#2FD3FF" stop-opacity="0.22"/>
+      <stop offset="0.5" stop-color="#1AA6E8" stop-opacity="0.07"/>
+      <stop offset="1" stop-color="#1AA6E8" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="floorGlow" gradientUnits="userSpaceOnUse" cx="512" cy="742" r="360">
+      <stop offset="0" stop-color="#FF9A3C" stop-opacity="0.10"/>
+      <stop offset="0.6" stop-color="#FF7A10" stop-opacity="0.03"/>
+      <stop offset="1" stop-color="#FF7A10" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="vignette" gradientUnits="userSpaceOnUse" cx="512" cy="500" r="760">
+      <stop offset="0.5" stop-color="#000000" stop-opacity="0"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0.55"/>
+    </radialGradient>
+
+    <radialGradient id="floorShadow" gradientUnits="userSpaceOnUse" cx="524" cy="742" r="250">
+      <stop offset="0" stop-color="#000000" stop-opacity="0.72"/>
+      <stop offset="0.6" stop-color="#000000" stop-opacity="0.26"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+
+    <linearGradient id="wood" gradientUnits="userSpaceOnUse" x1="0" y1="606" x2="0" y2="718">
+      <stop offset="0" stop-color="#7E502C"/>
+      <stop offset="0.55" stop-color="#5E3919"/>
+      <stop offset="1" stop-color="#39210D"/>
+    </linearGradient>
+    <linearGradient id="cheek" gradientUnits="userSpaceOnUse" x1="0" y1="606" x2="0" y2="718">
+      <stop offset="0" stop-color="#342117"/>
+      <stop offset="1" stop-color="#130B06"/>
+    </linearGradient>
+    <linearGradient id="panel" gradientUnits="userSpaceOnUse" x1="0" y1="644" x2="0" y2="692">
+      <stop offset="0" stop-color="#F2E2BF"/>
+      <stop offset="1" stop-color="#CFB183"/>
+    </linearGradient>
+    <linearGradient id="brass" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#F2D094"/>
+      <stop offset="0.5" stop-color="#C08A47"/>
+      <stop offset="1" stop-color="#8A5B26"/>
+    </linearGradient>
+    <linearGradient id="topRim" gradientUnits="userSpaceOnUse" x1="336" y1="0" x2="716" y2="0">
+      <stop offset="0" stop-color="#6B4326" stop-opacity="0.25"/>
+      <stop offset="0.55" stop-color="#C68B52" stop-opacity="0.5"/>
+      <stop offset="1" stop-color="#F0B26A" stop-opacity="0.85"/>
+    </linearGradient>
+    <linearGradient id="rod" gradientUnits="userSpaceOnUse" x1="672" y1="0" x2="694" y2="0">
+      <stop offset="0" stop-color="#FFE6BC"/>
+      <stop offset="0.42" stop-color="#FFB249"/>
+      <stop offset="1" stop-color="#D97A12"/>
+    </linearGradient>
+    <linearGradient id="loop" gradientUnits="userSpaceOnUse" x1="180" y1="540" x2="316" y2="672">
+      <stop offset="0" stop-color="#D6FAFF"/>
+      <stop offset="0.45" stop-color="#4FD8FF"/>
+      <stop offset="1" stop-color="#0C93CE"/>
+    </linearGradient>
+
+    <filter id="softGlow" x="-80%" y="-80%" width="260%" height="260%">
+      <feGaussianBlur stdDeviation="16"/>
+    </filter>
+    <filter id="tightGlow" x="-80%" y="-80%" width="260%" height="260%">
+      <feGaussianBlur stdDeviation="6"/>
+    </filter>
+
+    <clipPath id="bodyClip">
+      <rect x="336" y="606" width="380" height="112" rx="13"/>
+    </clipPath>
+  </defs>
+
+  <!-- 背景 -->
+  <rect width="1024" height="1024" fill="url(#bg)"/>
+  <rect width="1024" height="1024" fill="url(#warmGlow)"/>
+  <rect width="1024" height="1024" fill="url(#coolGlow)"/>
+  <rect width="1024" height="1024" fill="url(#floorGlow)"/>
+
+  <!-- 整机:放大并略上移 -->
+  <g transform="translate(500 476) scale(1.32) translate(-512 -492)">
+
+    <!-- 极淡的空间定位环 -->
+    <circle cx="506" cy="524" r="366" fill="none" stroke="#FFFFFF" stroke-opacity="0.04" stroke-width="2"/>
+
+    <!-- 落地阴影 -->
+    <ellipse cx="524" cy="742" rx="250" ry="30" fill="url(#floorShadow)"/>
+
+    <!-- 音高杆的声波(向右) -->
+    <g fill="none" stroke="#FFB44F" stroke-linecap="round">
+      <path d="M 682 330 A 80 80 0 0 1 682 490" stroke-width="6" stroke-opacity="0.5"/>
+      <path d="M 682 298 A 112 112 0 0 1 682 522" stroke-width="4.5" stroke-opacity="0.26"/>
+      <path d="M 682 266 A 144 144 0 0 1 682 554" stroke-width="3.5" stroke-opacity="0.12"/>
+    </g>
+
+    <!-- 音量环:立环嵌在机箱左端,直径与机箱同高,右半段收进机箱里 -->
+    <g>
+      <circle cx="322" cy="642" r="64" fill="none" stroke="#35CFFF" stroke-opacity="0.16"
+              stroke-width="22" filter="url(#softGlow)"/>
+      <circle cx="322" cy="642" r="64" fill="none" stroke="url(#loop)" stroke-width="14"/>
+      <circle cx="322" cy="642" r="64" fill="none" stroke="#EAFDFF" stroke-opacity="0.45"
+              stroke-width="2.5" transform="translate(0 -1.5)"/>
+    </g>
+
+    <!-- 音高杆 -->
+    <g>
+      <rect x="670" y="300" width="24" height="308" rx="12" fill="#FFAA3D" fill-opacity="0.45"
+            filter="url(#softGlow)"/>
+      <rect x="675" y="296" width="13" height="312" rx="6.5" fill="url(#rod)"/>
+      <rect x="678" y="304" width="4" height="296" rx="2" fill="#FFF3DA" fill-opacity="0.55"/>
+      <circle cx="682" cy="296" r="7.5" fill="#FFD79B"/>
+    </g>
+
+    <!-- 机箱 -->
+    <g>
+      <!-- 脚垫 -->
+      <rect x="366" y="710" width="22" height="20" rx="4" fill="#100A06"/>
+      <rect x="654" y="710" width="22" height="20" rx="4" fill="#100A06"/>
+
+      <!-- 木壳机身 -->
+      <rect x="336" y="606" width="380" height="112" rx="13" fill="url(#wood)"/>
+      <!-- 木纹 -->
+      <g clip-path="url(#bodyClip)" fill="none" stroke="#2A1608" stroke-opacity="0.22" stroke-width="2">
+        <path d="M 340 622 C 422 616, 522 628, 712 620"/>
+        <path d="M 340 642 C 432 636, 542 648, 712 640"/>
+        <path d="M 340 666 C 410 660, 562 674, 712 664"/>
+        <path d="M 340 700 C 452 694, 562 706, 712 698"/>
+      </g>
+      <!-- 顶部高光 -->
+      <path d="M 342 611 H 710" stroke="url(#topRim)" stroke-width="2.5" stroke-linecap="round"/>
+      <!-- 黄铜嵌线 -->
+      <path d="M 366 618 H 686" stroke="url(#brass)" stroke-width="3" stroke-linecap="round"/>
+
+      <!-- 左右深色侧板 -->
+      <path d="M 336 619 V 705 A 13 13 0 0 0 349 718 H 362 V 606 H 349 A 13 13 0 0 0 336 619 Z" fill="url(#cheek)"/>
+      <path d="M 716 619 V 705 A 13 13 0 0 1 703 718 H 690 V 606 H 703 A 13 13 0 0 1 716 619 Z" fill="url(#cheek)"/>
+      <path d="M 336 619 V 705 A 13 13 0 0 0 349 718 H 362" fill="none" stroke="#8A6038" stroke-opacity="0.45" stroke-width="2"/>
+      <path d="M 716 619 V 705 A 13 13 0 0 1 703 718 H 690" fill="none" stroke="#8A6038" stroke-opacity="0.35" stroke-width="2"/>
+      <!-- 青色侧光,呼应音量环 -->
+      <path d="M 337 632 V 704 A 12 12 0 0 0 348 716" fill="none" stroke="#3FD0FF" stroke-opacity="0.22" stroke-width="2"/>
+
+      <!-- 前面板 -->
+      <rect x="378" y="644" width="296" height="48" rx="7" fill="url(#panel)"/>
+      <rect x="378" y="644" width="296" height="48" rx="7" fill="none" stroke="#8A6432" stroke-opacity="0.5" stroke-width="2"/>
+
+      <!-- 旋钮 -->
+      <g>
+        <g transform="translate(408 668)">
+          <circle r="12.5" fill="#8A6434"/>
+          <circle r="10" fill="#1C1511"/>
+          <path d="M 0 -6.5 L 0 -1.5" stroke="#F4E7CC" stroke-width="2.8" stroke-linecap="round" transform="rotate(-40)"/>
+        </g>
+        <g transform="translate(468 668)">
+          <circle r="12.5" fill="#8A6434"/>
+          <circle r="10" fill="#1C1511"/>
+          <path d="M 0 -6.5 L 0 -1.5" stroke="#F4E7CC" stroke-width="2.8" stroke-linecap="round" transform="rotate(-10)"/>
+        </g>
+        <g transform="translate(528 668)">
+          <circle r="12.5" fill="#8A6434"/>
+          <circle r="10" fill="#1C1511"/>
+          <path d="M 0 -6.5 L 0 -1.5" stroke="#F4E7CC" stroke-width="2.8" stroke-linecap="round" transform="rotate(16)"/>
+        </g>
+        <g transform="translate(588 668)">
+          <circle r="12.5" fill="#8A6434"/>
+          <circle r="10" fill="#1C1511"/>
+          <path d="M 0 -6.5 L 0 -1.5" stroke="#F4E7CC" stroke-width="2.8" stroke-linecap="round" transform="rotate(48)"/>
+        </g>
+      </g>
+
+      <!-- 电源指示灯 -->
+      <g transform="translate(640 668)">
+        <circle r="12" fill="#2FD3FF" fill-opacity="0.30" filter="url(#tightGlow)"/>
+        <circle r="6" fill="#6CFFA2"/>
+        <circle r="6" fill="none" stroke="#BDFFD2" stroke-opacity="0.8" stroke-width="1.5"/>
+      </g>
+
+      <!-- 天线底座 -->
+      <ellipse cx="682" cy="606" rx="21" ry="8.5" fill="url(#brass)"/>
+      <ellipse cx="682" cy="604" rx="21" ry="8.5" fill="#E7C185"/>
+      <ellipse cx="682" cy="604" rx="15.5" ry="5.2" fill="#6B4A22"/>
+    </g>
+
+  </g>
+
+  <!-- 悬浮微粒 -->
+  <g>
+    <circle cx="196" cy="336" r="2.2" fill="#FFC173" fill-opacity="0.42"/>
+    <circle cx="834" cy="712" r="2.6" fill="#7FE6FF" fill-opacity="0.36"/>
+    <circle cx="792" cy="260" r="1.6" fill="#FFFFFF" fill-opacity="0.3"/>
+  </g>
+
+  <!-- 暗角 -->
+  <rect width="1024" height="1024" fill="url(#vignette)"/>
+</svg>

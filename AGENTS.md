@@ -1,0 +1,97 @@
+# AGENTS.md — 特雷门琴(PICO Spatial)
+
+## 这个项目是什么
+
+PICO OS 6 的 Spatial SDK(Kotlin)应用。一台用代码搭出来的特雷门琴,放在**共享空间**的体积窗口里。
+点"开始演奏"时打开 Stage,把空间切到 **Full Space** —— 只有在那里才能拿到手部追踪数据 ——
+一张小桌出现在用户正前方 0.4 米、高 1.0 米处,特雷门琴坐在桌上,共享空间窗口被最小化。
+用户用裸手演奏:右手控制音高,左手控制音量(取手上离天线最近的部位到天线的距离,手指微调即可精确控制);
+双手握拳抓住桌面可以调整桌子的高度、距离和朝向(桌面始终水平)。
+点"结束演奏"恢复窗口并关闭 Stage,回到共享空间。
+
+## 为什么是这个结构
+
+- **空间方案**:共享空间拿不到手部/手柄位姿(`HandTrackingProvider` 和 `ControllerTrackingProvider` 都标注了 `@RequiredFullSpace`,
+  文档写明"仅在 Full Space 可用")。所以采用"共享空间摆放 + 演奏时进 Full Space"的混合方案。
+- **发声与 Android 解耦**:`audio/` 下的电路模型和合成器是纯 Kotlin,可以直接在 JVM 上做单元测试,
+  不需要头显就能验证差频、音量、谐波和滑音。
+- **场景用代码搭**:全部是 `Entity` + `MeshResource` 基本体,没有编辑器产物,改尺寸只需要改常量。
+- **网格共享**:真机上创建网格是搭建场景的主要开销(冷启动每种约 0.5 秒),所以只用四种单位网格,靠缩放得到所有部件;搭建过程逐个实体让出主线程。
+- **演示曲跟着音色走**:每种音色一组音符和拍数(特雷门琴《小星星》、二胡《二泉映月》高潮、小提琴《爱的礼赞》主题、笛子《花妖》副歌),换音色就从头弹新曲子。虚拟手在音符之间平滑移动(不撤出感应范围),所以听起来是滑音;曲子的调跟着音域自动平移。左手同时在音量环上方起伏:每个音开头快速抬起(音头)、随后回落,重复音之间收得更深,长音渐弱。
+- **面板挂在场景里**:用 `AttachmentPanel` 挂到实体上,而不是放在窗口底板上,这样可以控制它的空间位置。
+- **录音乐器用真实采样**:二胡、小提琴、笛子是 CC0 的真实单音录音(见 README 的来源表),按音高变速循环播放;
+  录音只覆盖各自的音域(面板会显示),没有采样时退回算法合成。采样用 `tools/prepare_instruments.py` 重新生成。
+- **附件面板里不用 `SegmentControl`**:真机上它会让整个附件面板不显示(模拟器里正常,日志里没有异常,面板仍在布局)。音色选择改用 `ToggleButton`。
+
+## 关键文件
+
+| 文件 | 职责 |
+|---|---|
+| `Main.kt` | 应用入口:默认体积窗口 + 非默认的演奏 Stage |
+| `content/HomeVolume.kt` | 体积窗口:`SpatialView`、面板挂载、注册每帧 System、启动手部追踪并申请权限 |
+| `content/ThereminScene.kt` | 用代码搭小桌(桌面、立柱、底座)和特雷门琴(机箱、天线、旋钮、手部标记、测距连线) |
+| `content/ThereminSystem.kt` | 每帧逻辑:取手部关节 → 算手到天线的最近距离 → 更新声音和画面 → 双手握拳抓桌(高度、距离、朝向)→ 刷新面板遥测 |
+| `content/HudPanel.kt` | 共享空间的控制面板(两个振荡器频率、差频、电容、音域、音色选择、开始/结束、演示、静音、音域下拉框、两个滑块)和演奏时的紧凑面板 |
+| `content/PlayStage.kt` | 演奏 Stage:在用户身前搭一张小桌(演奏用),挂紧凑面板,上报生命周期 |
+| `content/ThereminSession.kt` | 进程内共享状态(设置、Stage 是否打开、遥测) |
+| `engine/ThereminEngine.kt` | 引擎:取手上离天线最近的部位到两根天线的距离,变成声音参数和遥测 |
+| `engine/HandModel.kt` | 手部关节枚举、骨架线段、握拳判断、手到线段/圆环的最近点(纯 Kotlin) |
+| `engine/AntennaGeometry.kt` | 天线几何(点到线段、点到圆环、线段到线段的最近点)和整机布局常量(坐标原点在桌面中心) |
+| `audio/ThereminCircuit.kt` | 电路仿真:手 → 天线电容 → 可变振荡器频率 → 差频;天线基础电容决定最低音;音量天线 → 增益 |
+| `audio/PitchRange.kt` | 可调音域的约束(最低音 A1–C5,最高音 C4–C7,至少隔一个八度) |
+| `audio/HeterodyneSynth.kt` | 差拍合成器:距离 → 音高、音量、门限,交给音色合成器;出手范围后静音,从静音回来时直接对齐 |
+| `audio/DemoMelody.kt` | 演示曲:每种音色一组音符和拍数,音符之间的滑音、音量包络(音头、收音、长音渐弱),以及按音域平移(纯 Kotlin) |
+| `audio/DemoPerformance.kt` | 演示演奏方案:把当前音色的演示曲变成两只手到两根天线的距离;音色、音域变了才重算(纯 Kotlin) |
+| `audio/Timbre.kt` | 四种音色的定义;没有采样时的算法合成参数(谐波结构、起音/收音、颤音、气息/弓噪声) |
+| `audio/InstrumentSamples.kt` | 采样音区与采样器:按音高选音区、变速读取、循环、相邻音区交叉过渡(纯 Kotlin) |
+| `audio/InstrumentLibrary.kt` | 从 `assets/instruments/<音色>/` 读取 `manifest.json` 和 16 位单声道 WAV |
+| `audio/TimbreVoice.kt` | 音色合成器:有采样时播放录音(音量补偿 + tanh 软限幅),否则特雷门琴用 tanh 整形、二胡/小提琴/笛子用加法合成 |
+| `audio/ThereminAudioOutput.kt` | 独立音频线程 + 低延迟 `AudioTrack` |
+| `audio/NoteNames.kt` | 频率 → 音名和音分 |
+
+## 用到的 SDK 能力
+
+`SpatialView` + `AttachmentPanel`、`System`(每帧更新)、`HandTrackingProvider`(需运行时权限 `com.picovr.permission.HAND_TRACKING`)、
+`Stage`(`openStage` / `closeStage` + 生命周期)、`minimizeWindowContainer` / `restoreWindowContainer`(必须在 Stage 打开后调用)、基本体网格、PBR/Unlit 材质、原生 `AudioTrack`。
+
+## UI 规则
+
+所有 2D UI 都用 SpatialUI(`com.pico.spatial.ui.design.*`),根节点包 `PicoTheme`,
+颜色和排版走主题角色(`PicoTheme.colorScheme` / `PicoTheme.typography`)。
+不要引入 Material / Material3。
+
+## 构建、安装、运行
+
+```bash
+./gradlew testDebugUnitTest      # 单元测试(纯 JVM,不需要设备)
+./gradlew assembleDebug          # 产物:app/build/outputs/apk/debug/app-debug.apk
+
+pico-cli app install app/build/outputs/apk/debug/app-debug.apk --replace --device <设备ID>
+pico-cli app launch com.example.theremin --activity .platform.LaunchActivity --device <设备ID>
+pico-cli app logcat --package com.example.theremin --device <设备ID>   # 看 Theremin / ThereminAudio 标签
+```
+
+模拟器:`pico-cli emulator start --avd Pico_Emulator_6_3`,用完 `pico-cli emulator stop --avd Pico_Emulator_6_3`。
+
+日志标签:`Theremin`(每 0.5 秒一条:手部来源、差频、音量、距离、追踪状态),
+`ThereminAudio`(每 2 秒一条:已写帧数、欠载次数)。
+
+## 已验证与未验证
+
+已在模拟器验证:构建、安装、启动、场景渲染、面板读数、虚拟手演示、音频线程无欠载、
+"开始演奏 → Full Space → 追踪 SUPPORTED/STARTED"、"结束演奏 → 回到共享空间"
+(模拟器里验证时用的是手柄追踪,之后按需求换成了手部追踪)。
+
+已在真机验证:裸手追踪(音高、音量随手移动)、握拳抓桌(高度、距离、朝向)、
+"开始演奏"后窗口最小化、音域下拉框(最低音/最高音,音名标注,默认 C2–C6)。演示旋律的音准和滑音连续性由单元测试覆盖。
+四种音色的音高、谐波特征、起音和静音由单元测试覆盖;`SamplePreviewTest` 用真实采样把演示曲各渲染一遍
+(写到 `app/build/sample-preview/`),检查音准、八度、静音空隙和削波。听感是否像二胡、小提琴、笛子需要人耳判断。
+
+未验证:音频延迟和音质的主观感受、帧率。
+
+## 下一步
+
+1. 真机调试(见 README 的真机清单)。
+2. 波形可视化:用动态 `RawMesh` 在场景里画出差频波形。
+3. 空间音频:用 `SpatialAudioTrackExtension` 把声音定位到特雷门琴的位置。
+4. 替换占位包名 `com.example.theremin`。

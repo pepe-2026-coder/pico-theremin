@@ -1,0 +1,95 @@
+{
+  "sampleRate": 48000,
+  "zones": [
+    {
+      "midi": 55,
+      "file": "55_0.wav",
+      "baseHz": 195.661,
+      "loopStart": 7200,
+      "loopEnd": 55283,
+      "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/master/Strings/Solo%20Violin/Arco%20Vib/LLVln_ArcoVib_G3_p.wav",
+      "license": "CC0 1.0",
+      "attribution": "VSCO-2 CE, recorded by Sam Gossner & Simon Dalzell (github.com/sgossner/VSCO-2-CE), CC0"
+    },
+    {
+      "midi": 60,
+      "file": "60_1.wav",
+      "baseHz": 264.762,
+      "loopStart": 7200,
+      "loopEnd": 55243,
+      "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/master/Strings/Solo%20Violin/Arco%20Vib/LLVln_ArcoVib_C4_p.wav",
+      "license": "CC0 1.0",
+      "attribution": "VSCO-2 CE, recorded by Sam Gossner & Simon Dalzell (github.com/sgossner/VSCO-2-CE), CC0"
+    },
+    {
+      "midi": 64,
+      "file": "64_2.wav",
+      "baseHz": 330.995,
+      "loopStart": 7200,
+      "loopEnd": 55201,
+      "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/master/Strings/Solo%20Violin/Arco%20Vib/LLVln_ArcoVib_E4_p.wav",
+      "license": "CC0 1.0",
+      "attribution": "VSCO-2 CE, recorded by Sam Gossner & Simon Dalzell (github.com/sgossner/VSCO-2-CE), CC0"
+    },
+    {
+      "midi": 69,
+      "file": "69_3.wav",
+      "baseHz": 440.446,
+      "loopStart": 7200,
+      "loopEnd": 55151,
+      "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/master/Strings/Solo%20Violin/Arco%20Vib/LLVln_ArcoVib_A4_p.wav",
+      "license": "CC0 1.0",
+      "attribution": "VSCO-2 CE, recorded by Sam Gossner & Simon Dalzell (github.com/sgossner/VSCO-2-CE), CC0"
+    },
+    {
+      "midi": 72,
+      "file": "72_4.wav",
+      "baseHz": 523.12,
+      "loopStart": 7200,
+      "loopEnd": 55189,
+      "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/master/Strings/Solo%20Violin/Arco%20Vib/LLVln_ArcoVib_C5_p.wav",
+      "license": "CC0 1.0",
+      "attribution": "VSCO-2 CE, recorded by Sam Gossner & Simon Dalzell (github.com/sgossner/VSCO-2-CE), CC0"
+    },
+    {
+      "midi": 76,
+      "file": "76_5.wav",
+      "baseHz": 661.892,
+      "loopStart": 7200,
+      "loopEnd": 55208,
+      "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/master/Strings/Solo%20Violin/Arco%20Vib/LLVln_ArcoVib_E5_p.wav",
+      "license": "CC0 1.0",
+      "attribution": "VSCO-2 CE, recorded by Sam Gossner & Simon Dalzell (github.com/sgossner/VSCO-2-CE), CC0"
+    },
+    {
+      "midi": 79,
+      "file": "79_6.wav",
+      "baseHz": 784.986,
+      "loopStart": 7200,
+      "loopEnd": 55201,
+      "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/master/Strings/Solo%20Violin/Arco%20Vib/LLVln_ArcoVib_G5_p.wav",
+      "license": "CC0 1.0",
+      "attribution": "VSCO-2 CE, recorded by Sam Gossner & Simon Dalzell (github.com/sgossner/VSCO-2-CE), CC0"
+    },
+    {
+      "midi": 84,
+      "file": "84_7.wav",
+      "baseHz": 1046.902,
+      "loopStart": 7200,
+      "loopEnd": 55204,
+      "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/master/Strings/Solo%20Violin/Arco%20Vib/LLVln_ArcoVib_C6_p.wav",
+      "license": "CC0 1.0",
+      "attribution": "VSCO-2 CE, recorded by Sam Gossner & Simon Dalzell (github.com/sgossner/VSCO-2-CE), CC0"
+    },
+    {
+      "midi": 91,
+      "file": "91_8.wav",
+      "baseHz": 1569.779,
+      "loopStart": 7200,
+      "loopEnd": 55207,
+      "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/master/Strings/Solo%20Violin/Arco%20Vib/LLVln_ArcoVib_G6_p.wav",
+      "license": "CC0 1.0",
+      "attribution": "VSCO-2 CE, recorded by Sam Gossner & Simon Dalzell (github.com/sgossner/VSCO-2-CE), CC0"
+    }
+  ]
+}

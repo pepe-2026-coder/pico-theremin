@@ -1,0 +1,451 @@
+package com.example.theremin.content
+
+import android.util.Log
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.unit.dp
+import com.example.theremin.audio.NoteNames
+import com.example.theremin.audio.PitchRange
+import com.example.theremin.audio.Timbre
+import com.pico.spatial.ui.design.Button
+import com.pico.spatial.ui.design.ButtonDefaults
+import com.pico.spatial.ui.design.PicoTheme
+import com.pico.spatial.ui.design.Slider
+import com.pico.spatial.ui.design.SliderDefaults
+import com.pico.spatial.ui.design.Switch
+import com.pico.spatial.ui.design.ToggleButton
+import com.pico.spatial.ui.design.ToggleButtonDefaults
+import com.pico.spatial.ui.design.Text
+import com.pico.spatial.ui.design.menu.Menu
+import com.pico.spatial.ui.design.menu.MenuItem
+import com.pico.spatial.ui.foundation.material.backgroundMaterial
+import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
+import com.pico.spatial.ui.platform.containers.SpatialNavigator
+import com.pico.spatial.ui.platform.containers.StageStyle
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.util.Locale
+
+// ───── 布局常量 ─────
+// 面板挂在场景里,是用裸手捏合去点的,没有手指遮挡视线,点偏了就是点错了。
+// 所以可点的东西按 PICO 设计规范的"交互热区 56dp"取尺寸,相邻两个热区之间至少留 16dp;
+// 不可点的读数保持紧凑,把面板的高度让给可点的控件。
+
+/** 面板四周的留白:控件不贴边,点在边缘时不会掉到面板外。 */
+private val PANEL_PADDING = 24.dp
+
+/** 演奏时的紧凑面板四周的留白。 */
+private val PLAY_PANEL_PADDING = 20.dp
+
+/** 可交互控件的高度:按钮、开关、下拉框都是 56dp。 */
+private val CONTROL_HEIGHT = 56.dp
+
+/**
+ * 音色按钮两侧的内边距。Max 尺寸默认是 32dp,四个按钮排一行实测要 493dp,面板留不下这么多余量,
+ * 收一点;高度不变,仍是 56dp 的胶囊。
+ */
+private val TIMBRE_BUTTON_PADDING = PaddingValues(horizontal = 24.dp)
+
+/** 演奏面板里按钮两侧的内边距:面板要紧凑,收得更窄(一行约 396dp)。 */
+private val PLAY_BUTTON_PADDING = PaddingValues(horizontal = 16.dp)
+
+/** 相邻两个可交互控件之间的间距。 */
+private val CONTROL_GAP = 16.dp
+
+/** 同一行里"开始演奏"和两个开关之间的间距:这两类控件误触的后果最严重,隔得远一些。 */
+private val SWITCH_GROUP_GAP = 32.dp
+
+/** 分组之间的间距:读数区到操作区,以及"结束演奏"这类独立操作的上下。 */
+private val GROUP_GAP = 24.dp
+
+/** 只读读数行之间的间距。 */
+private val READOUT_GAP = 4.dp
+
+/** 设置项左侧标签的宽度。 */
+private val LABEL_WIDTH = 84.dp
+
+/** 标签和它右边控件之间的距离。 */
+private val LABEL_GAP = 12.dp
+
+/** 滑块右侧数值的宽度。 */
+private val VALUE_WIDTH = 96.dp
+
+/**
+ * 开关的放大倍数,以及为放大后多占的位置补的边距。
+ * Switch 自身固定占 40×36dp(32×20 的轨道加四周的热区),放大 1.5 倍后是 60×54dp,
+ * 四周补 10dp,布局上正好是 60×56dp:放大后的热区都落在自己的格子里,不会盖到邻居。
+ */
+private const val SWITCH_SCALE = 1.5f
+private val SWITCH_SCALE_PADDING = 10.dp
+
+/**
+ * 挂在场景里的控制面板:实时显示两个振荡器的频率、差频和天线电容,
+ * 并提供"开始/结束演奏"、演示、静音、音色选择、音域下拉框和两个调音滑块。
+ */
+@Composable
+fun HudPanel() {
+    val telemetry = ThereminSession.telemetry.value
+    val stageOpen = ThereminSession.stageOpen.value
+    val demo = ThereminSession.demoEnabled.value
+    val muted = ThereminSession.muted.value
+    val navigator = LocalSpatialNavigator.current
+    val scope = rememberCoroutineScope()
+
+    val spaceText = if (stageOpen) "Full Space · 演奏中" else "共享空间"
+    val lowMidi = ThereminSession.lowMidi.value
+    val highMidi = ThereminSession.highMidi.value
+    val rangeText = "${NoteNames.nameOf(lowMidi)} – ${NoteNames.nameOf(highMidi)}"
+    val note = telemetry?.note
+    val beatText = if (telemetry == null) {
+        "—"
+    } else {
+        String.format(Locale.US, "%.1f Hz", telemetry.beatHz) +
+            (note?.let { String.format(Locale.US, " · %s%d %+d¢", it.name, it.octave, it.cents) } ?: "")
+    }
+
+    Column(
+        modifier = Modifier.fillMaxSize().backgroundMaterial().padding(PANEL_PADDING),
+    ) {
+        Text("特雷门琴 · 差拍发声", style = PicoTheme.typography.headlineSmall, color = PicoTheme.colorScheme.labelPrimary)
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "$spaceText · 手:${ThereminSession.handSource.value} · 追踪:${ThereminSession.trackingStatus.value}",
+            style = PicoTheme.typography.bodyLarge,
+            color = PicoTheme.colorScheme.labelSecondary,
+        )
+        if (stageOpen) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "双手握拳抓住桌面,可调高度和角度",
+                style = PicoTheme.typography.bodyMedium,
+                color = PicoTheme.colorScheme.labelSecondary,
+            )
+        }
+
+        // 读数区:不可点,行距保持紧凑
+        Spacer(Modifier.height(GROUP_GAP))
+        Column(verticalArrangement = Arrangement.spacedBy(READOUT_GAP)) {
+            Readout("固定振荡器 f₁", formatHz(telemetry?.fixedOscillatorHz))
+            Readout("可变振荡器 f₂", formatHz(telemetry?.variableOscillatorHz))
+            Readout("差频 Δf(音高)", beatText)
+            Readout(
+                "音高天线",
+                formatCapacitance(telemetry?.pitchCapacitancePF, telemetry?.pitchDistanceM),
+            )
+            Readout(
+                "音量天线",
+                formatGain(telemetry?.volumeGain, telemetry?.volumeCapacitancePF, telemetry?.volumeDistanceM),
+            )
+            Readout("音域", rangeText)
+        }
+
+        // 操作区:每个控件 56dp 高,相邻控件之间至少 16dp
+        Spacer(Modifier.height(GROUP_GAP))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(SWITCH_GROUP_GAP),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Button(
+                onClick = {
+                    scope.launch {
+                        if (stageOpen) {
+                            requestStop(navigator, scope)
+                        } else {
+                            // 演奏在 Stage 里的小桌上进行;窗口的最小化由 HomeVolume 在 Stage 打开后处理
+                            val result = navigator.openStage(ThereminSession.PLAY_STAGE_ID, StageStyle.Mixed)
+                            Log.i("Theremin", "openStage=$result")
+                        }
+                    }
+                },
+                size = ButtonDefaults.Max,
+            ) {
+                Text(if (stageOpen) "结束演奏" else "开始演奏")
+            }
+            SwitchControl("演示", demo) { ThereminSession.demoEnabled.value = it }
+            SwitchControl("静音", muted) { ThereminSession.muted.value = it }
+        }
+
+        Spacer(Modifier.height(CONTROL_GAP))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(LABEL_GAP),
+            verticalAlignment = Alignment.Top,
+        ) {
+            ControlLabel("音色")
+            TimbreSelector()
+        }
+
+        Spacer(Modifier.height(CONTROL_GAP))
+        SliderRow(
+            label = "线性度",
+            value = ThereminSession.softening.value,
+            range = 0f..0.15f,
+            valueText = String.format(Locale.US, "%.0f cm", ThereminSession.softening.value * 100f),
+        ) { ThereminSession.softening.value = it }
+        Spacer(Modifier.height(CONTROL_GAP))
+        NoteDropdown("最低音", lowMidi, PitchRange.MIN_LOW_MIDI..PitchRange.MAX_LOW_MIDI) { value ->
+            val (low, high) = PitchRange.clampLow(value, ThereminSession.highMidi.value)
+            ThereminSession.lowMidi.value = low
+            ThereminSession.highMidi.value = high
+        }
+        Spacer(Modifier.height(CONTROL_GAP))
+        NoteDropdown("最高音", highMidi, PitchRange.MIN_HIGH_MIDI..PitchRange.MAX_HIGH_MIDI) { value ->
+            val (low, high) = PitchRange.clampHigh(ThereminSession.lowMidi.value, value)
+            ThereminSession.lowMidi.value = low
+            ThereminSession.highMidi.value = high
+        }
+        Spacer(Modifier.height(CONTROL_GAP))
+        SliderRow(
+            label = "明亮度",
+            value = ThereminSession.brightness.value,
+            range = 0f..3f,
+            valueText = String.format(Locale.US, "%.1f", ThereminSession.brightness.value),
+        ) { ThereminSession.brightness.value = it }
+    }
+}
+
+/**
+ * 演奏时的紧凑面板:只留音高、音量、距离读数、提示和"结束演奏",不挡视野。
+ */
+@Composable
+fun PlayHudPanel() {
+    val telemetry = ThereminSession.telemetry.value
+    val navigator = LocalSpatialNavigator.current
+    val scope = rememberCoroutineScope()
+    val rangeText = "${NoteNames.nameOf(ThereminSession.lowMidi.value)} – ${NoteNames.nameOf(ThereminSession.highMidi.value)}"
+    val note = telemetry?.note
+    val beatText = if (telemetry == null) {
+        "—"
+    } else {
+        String.format(Locale.US, "%.1f Hz", telemetry.beatHz) +
+            (note?.let { String.format(Locale.US, " · %s%d %+d¢", it.name, it.octave, it.cents) } ?: "")
+    }
+
+    Column(
+        modifier = Modifier.fillMaxSize().backgroundMaterial().padding(PLAY_PANEL_PADDING),
+    ) {
+        Text("特雷门琴 · 演奏中", style = PicoTheme.typography.titleLarge, color = PicoTheme.colorScheme.labelPrimary)
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "手:${ThereminSession.handSource.value} · 追踪:${ThereminSession.trackingStatus.value}",
+            style = PicoTheme.typography.bodyMedium,
+            color = PicoTheme.colorScheme.labelSecondary,
+        )
+
+        // 读数区:不可点,行距保持紧凑
+        Spacer(Modifier.height(12.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(READOUT_GAP)) {
+            Readout("音高", beatText)
+            Readout("音高天线", formatCapacitance(telemetry?.pitchCapacitancePF, telemetry?.pitchDistanceM))
+            Readout("音量", formatGain(telemetry?.volumeGain, telemetry?.volumeCapacitancePF, telemetry?.volumeDistanceM))
+            Readout("音域", rangeText)
+        }
+
+        // 操作区:音色按钮和"结束演奏"之间隔着一行提示文字,不会连带点错
+        Spacer(Modifier.height(GROUP_GAP))
+        TimbreSelector(contentPadding = PLAY_BUTTON_PADDING)
+        Spacer(Modifier.height(CONTROL_GAP))
+        Text(
+            "双手握拳抓住桌面,可调高度和角度",
+            style = PicoTheme.typography.bodyMedium,
+            color = PicoTheme.colorScheme.labelSecondary,
+        )
+        Spacer(Modifier.height(GROUP_GAP))
+        // "结束演奏"靠右下:面板左下角正对着左手控音量的位置,手抬高了容易误触到
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            Button(
+                onClick = { requestStop(navigator, scope) },
+                size = ButtonDefaults.Max,
+                contentPadding = PLAY_BUTTON_PADDING,
+            ) {
+                Text("结束演奏")
+            }
+        }
+    }
+}
+
+/**
+ * 请求结束演奏:交给共享空间窗口去恢复窗口并关闭 Stage。
+ * 如果窗口没有响应(例如它已被挂起),Stage 这边兜底自己关闭。
+ */
+private fun requestStop(navigator: SpatialNavigator, scope: CoroutineScope) {
+    scope.launch {
+        ThereminSession.stopRequested.value = true
+        delay(400)
+        if (ThereminSession.stopRequested.value) {
+            ThereminSession.stopRequested.value = false
+            Log.i("Theremin", "stop fallback: closeStage from stage")
+            navigator.closeStage()
+        }
+    }
+}
+
+@Composable
+private fun Readout(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = PicoTheme.typography.bodyLarge, color = PicoTheme.colorScheme.labelSecondary)
+        Text(value, style = PicoTheme.typography.titleMedium, color = PicoTheme.colorScheme.labelPrimary)
+    }
+}
+
+/** 设置项左侧的标签:占一整行控件的高度,文字垂直居中,和右边的控件对齐。 */
+@Composable
+private fun ControlLabel(label: String) {
+    Box(
+        modifier = Modifier.width(LABEL_WIDTH).heightIn(min = CONTROL_HEIGHT),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, style = PicoTheme.typography.bodyLarge, color = PicoTheme.colorScheme.labelSecondary)
+    }
+}
+
+/** 文字加开关:开关放大到 60×56dp 的热区,和按钮一样高,两个开关之间隔着 32dp。 */
+@Composable
+private fun SwitchControl(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(label, style = PicoTheme.typography.bodyLarge, color = PicoTheme.colorScheme.labelSecondary)
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = Modifier.padding(SWITCH_SCALE_PADDING).scale(SWITCH_SCALE),
+        )
+    }
+}
+
+@Composable
+private fun SliderRow(
+    label: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    valueText: String,
+    onValueChange: (Float) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(LABEL_GAP),
+    ) {
+        ControlLabel(label)
+        Slider(
+            value = value,
+            onValueChange = onValueChange,
+            valueRange = range,
+            modifier = Modifier.weight(1f),
+            sliderSpec = SliderDefaults.Max,
+        )
+        Text(
+            valueText,
+            style = PicoTheme.typography.bodyLarge,
+            color = PicoTheme.colorScheme.labelPrimary,
+            modifier = Modifier.width(VALUE_WIDTH),
+        )
+    }
+}
+
+/** 音色选择:特雷门琴 / 二胡 / 小提琴 / 笛子。 */
+@Composable
+private fun TimbreSelector(contentPadding: PaddingValues = TIMBRE_BUTTON_PADDING) {
+    val current = ThereminSession.timbre.value
+    val sampled = ThereminSession.sampleRanges.value[current]
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(CONTROL_GAP), verticalAlignment = Alignment.CenterVertically) {
+            Timbre.entries.forEach { timbre ->
+                ToggleButton(
+                    checked = current == timbre,
+                    onCheckedChange = { ThereminSession.timbre.value = timbre },
+                    size = ToggleButtonDefaults.Max,
+                    contentPadding = contentPadding,
+                ) {
+                    Text(timbre.label)
+                }
+            }
+        }
+        if (sampled != null) {
+            val rangeText = "${NoteNames.nameOf(sampled.first)} – ${NoteNames.nameOf(sampled.last)}"
+            val outside = ThereminSession.lowMidi.value < sampled.first - OUT_OF_SAMPLE_RANGE ||
+                ThereminSession.highMidi.value > sampled.last + OUT_OF_SAMPLE_RANGE
+            Text(
+                if (outside) "录音音域 $rangeText · 当前音域超出,超出部分音色会失真" else "录音音域 $rangeText",
+                style = PicoTheme.typography.bodyMedium,
+                color = if (outside) PicoTheme.colorScheme.error else PicoTheme.colorScheme.labelSecondary,
+            )
+        }
+    }
+}
+
+/** 音域超出录音范围多少个半音以上时提示。 */
+private const val OUT_OF_SAMPLE_RANGE = 12
+
+/** 音高下拉框:点按钮展开菜单,选项是范围内的所有半音,用音名标注。 */
+@Composable
+private fun NoteDropdown(label: String, midi: Int, options: IntRange, onSelect: (Int) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(LABEL_GAP),
+    ) {
+        ControlLabel(label)
+        Box {
+            Button(onClick = { open = true }, size = ButtonDefaults.Max) { Text(noteText(midi)) }
+            if (open) {
+                Menu(onDismissRequest = { open = false }, hasScrollIndicator = true) {
+                    options.forEach { option ->
+                        MenuItem(
+                            title = { Text(noteText(option)) },
+                            onClick = {
+                                onSelect(option)
+                                open = false
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 例如 "C3 · 130.8 Hz"。 */
+private fun noteText(midi: Int): String =
+    String.format(Locale.US, "%s · %.1f Hz", NoteNames.nameOf(midi), NoteNames.hzFromMidi(midi))
+
+private fun formatHz(hz: Double?): String =
+    if (hz == null) "—" else String.format(Locale.US, "%,.1f Hz", hz)
+
+private fun formatCapacitance(capacitancePF: Double?, distanceM: Float?): String {
+    if (capacitancePF == null || distanceM == null || !distanceM.isFinite()) return "—"
+    return String.format(Locale.US, "%.2f pF · %.1f cm", capacitancePF, distanceM * 100f)
+}
+
+private fun formatGain(gain: Double?, capacitancePF: Double?, distanceM: Float?): String {
+    if (gain == null || capacitancePF == null || distanceM == null || !distanceM.isFinite()) return "—"
+    return String.format(Locale.US, "%.0f%% · %.2f pF · %.1f cm", gain * 100f, capacitancePF, distanceM * 100f)
+}

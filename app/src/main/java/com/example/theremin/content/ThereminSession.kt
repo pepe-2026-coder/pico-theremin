@@ -1,0 +1,63 @@
+package com.example.theremin.content
+
+import androidx.compose.runtime.mutableStateOf
+import com.example.theremin.audio.HeterodyneSynth
+import com.example.theremin.audio.Timbre
+import com.example.theremin.audio.ThereminCircuit
+import com.example.theremin.engine.Telemetry
+import com.example.theremin.engine.ThereminEngine
+import com.pico.spatial.tracking.hand.HandTrackingProvider
+
+/**
+ * 进程内共享的会话状态。
+ *
+ * 共享空间的体积窗口和演奏用的 Stage(Full Space)是两套独立的组合,靠这里互通:
+ * 面板改设置、Stage 上报生命周期、每帧 System 写遥测,都落到这一个对象上。
+ */
+object ThereminSession {
+    const val PLAY_STAGE_ID = "ThereminPlayStage"
+    const val SHARED_HUD_PANEL_ID = "thereminHudShared"
+    const val PLAY_HUD_PANEL_ID = "thereminHudPlay"
+
+    var engine: ThereminEngine? = null
+
+    /** 共享空间窗口里的那台(演示用)。 */
+    var refs: ThereminSceneRefs? = null
+
+    /** Full Space 里摆在身前小桌上的那台(演奏用)。 */
+    var playRefs: ThereminSceneRefs? = null
+
+    var handTrackingProvider: HandTrackingProvider? = null
+
+    /** 拿不到真实手部位置时,用虚拟手自动演示(只在共享空间生效)。 */
+    val demoEnabled = mutableStateOf(true)
+
+    val muted = mutableStateOf(false)
+
+    /** 当前音色:特雷门琴、二胡、小提琴、笛子。 */
+    val timbre = mutableStateOf(Timbre.THEREMIN)
+
+    /** 每种乐器录音覆盖的音域(MIDI 音符号);没有录音的音色不在里面。 */
+    val sampleRanges = mutableStateOf<Map<Timbre, IntRange>>(emptyMap())
+    val softening = mutableStateOf(ThereminCircuit.DEFAULT_SOFTENING_M.toFloat())
+
+    /** 音域的最低音(MIDI 音符号,36 = C2)。 */
+    val lowMidi = mutableStateOf(36)
+
+    /** 音域的最高音(MIDI 音符号,84 = C6)。 */
+    val highMidi = mutableStateOf(84)
+    val brightness = mutableStateOf(HeterodyneSynth.DEFAULT_BRIGHTNESS.toFloat())
+
+    /** 演奏 Stage 是否打开(等价于是否处于 Full Space)。 */
+    val stageOpen = mutableStateOf(false)
+
+    /** 演奏期间共享空间窗口是否被最小化。 */
+    val windowMinimized = mutableStateOf(false)
+
+    /** 演奏面板点了"结束演奏":由共享空间窗口负责先恢复窗口,再关闭 Stage。 */
+    val stopRequested = mutableStateOf(false)
+
+    val trackingStatus = mutableStateOf("未启动")
+    val handSource = mutableStateOf("无")
+    val telemetry = mutableStateOf<Telemetry?>(null)
+}

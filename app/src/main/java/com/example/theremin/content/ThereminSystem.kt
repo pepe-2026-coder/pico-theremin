@@ -1,0 +1,453 @@
+package com.example.theremin.content
+
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import com.example.theremin.audio.DemoMelody
+import com.example.theremin.audio.DemoPerformance
+import com.example.theremin.audio.InstrumentSamples
+import com.example.theremin.audio.Timbre
+import com.example.theremin.audio.NoteNames
+import com.example.theremin.audio.ThereminCircuit
+import com.example.theremin.engine.AntennaGeometry
+import com.example.theremin.engine.HandModel
+import com.example.theremin.engine.HandSkeleton
+import com.example.theremin.engine.Joint
+import com.example.theremin.engine.ThereminEngine
+import com.example.theremin.engine.ThereminLayout
+import com.example.theremin.engine.Vec3
+import com.pico.spatial.core.ecs.Entity
+import com.pico.spatial.core.ecs.SceneUpdateContext
+import com.pico.spatial.core.ecs.System
+import com.pico.spatial.core.ecs.TransformComponent
+import com.pico.spatial.core.math.Quat
+import com.pico.spatial.core.math.Vector3
+import com.pico.spatial.tracking.DataProvider
+import com.pico.spatial.tracking.hand.HandJoint
+import com.pico.spatial.tracking.hand.HandPose
+import com.pico.spatial.tracking.hand.HandTrackingData
+import com.pico.spatial.tracking.hand.HandTrackingProvider
+import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.acos
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.sqrt
+
+/**
+ * 每帧逻辑:读取手部位置 → 算出到两根天线的距离 → 更新声音和画面 → 刷新面板遥测。
+ *
+ * 当前驱动哪一台琴:
+ *  - 共享空间:窗口里的那台,没有手部数据,用虚拟手演示(可关);
+ *  - Full Space:Stage 里摆在身前小桌上的那台,用真实的手演奏。
+ *
+ * 音高和音量取的是手上离天线最近的部位(手指、手掌都可以),所以手指微调就能精确控制。
+ *
+ * Full Space 里还可以双手握拳抓住桌面,调整桌子的高度、位置和朝向(只绕竖直轴转,桌面始终水平)。
+ *
+ * 注册的 System 会在每个 Scene 里都被驱动,所以这里每次都先确认自己的实体还在。
+ */
+class ThereminSystem : System() {
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var time = 0f
+    private var nextTelemetryAt = 0f
+    private var nextLogAt = 0f
+    private var loggedThread = false
+
+    // 抓桌状态
+    private var grabbing = false
+    private var rigYaw = 0f
+    private var grabMid = Vector3.ZERO
+    private var grabAngle = 0f
+    private var grabRigPosition = Vector3.ZERO
+    private var grabRigYaw = 0f
+    private var leftFist = false
+    private var rightFist = false
+
+    // 演示用的"演奏方案":曲子、音域或线性度变了才重算每个音对应的距离
+    private var demo: DemoPerformance? = null
+    private var demoTimbre: Timbre? = null
+    private var demoStartedAt = 0f
+    private var publishedBank: Map<Timbre, InstrumentSamples>? = null
+    private var grabFrames = 0
+    private var releaseFrames = 0
+    private var leftCurl = -1f
+    private var rightCurl = -1f
+    private var leftNear = false
+    private var rightNear = false
+    private var tablePosition: Vector3? = null
+    private var leftPalmPosition: Vector3? = null
+    private var rightPalmPosition: Vector3? = null
+
+    override fun update(context: SceneUpdateContext) {
+        val engine = ThereminSession.engine ?: return
+
+        // 采样库加载完成后,把每种乐器录音覆盖的音域告诉面板
+        val bank = engine.synth.sampleBank
+        if (bank !== publishedBank) {
+            publishedBank = bank
+            val ranges = bank.mapValues { (_, samples) -> samples.zones.first().midi..samples.zones.last().midi }
+            mainHandler.post { ThereminSession.sampleRanges.value = ranges }
+        }
+
+        if (!loggedThread) {
+            loggedThread = true
+            Log.i(TAG, "system update thread: ${Thread.currentThread().name}")
+        }
+        time += context.deltaTime
+
+        engine.circuit.softeningM = ThereminSession.softening.value.toDouble()
+        engine.circuit.lowBeatHz = NoteNames.hzFromMidi(ThereminSession.lowMidi.value)
+        engine.circuit.topBeatHz = NoteNames.hzFromMidi(ThereminSession.highMidi.value)
+        engine.synth.brightness = ThereminSession.brightness.value.toDouble()
+        engine.synth.timbre = ThereminSession.timbre.value
+        engine.synth.muted = ThereminSession.muted.value
+
+        val play = ThereminSession.stageOpen.value
+        val playRefs = ThereminSession.playRefs
+        val sharedRefs = ThereminSession.refs
+        val refs = if (play && playRefs?.root != null) playRefs else sharedRefs ?: return
+        val root = refs.root ?: return
+
+        // 演奏时隐藏共享空间里的那台,避免出现两台琴
+        val sharedRoot = sharedRefs?.root
+        if (sharedRoot != null && sharedRoot.enabled == play) sharedRoot.enabled = !play
+
+        val provider = ThereminSession.handTrackingProvider
+        val data = if (provider != null && provider.state == DataProvider.State.STARTED) provider.latestData else null
+        val real = data?.let { realHands(root, it) }
+        val hands = when {
+            real != null -> real
+            !play && ThereminSession.demoEnabled.value -> demoHands(time, engine)
+            else -> null
+        }
+        engine.updateHands(hands?.first, hands?.second)
+        engine.setSounding(hands != null)
+
+        if (play && data != null) updateGrab(refs, data)
+        updateVisuals(refs, engine)
+
+        if (time >= nextTelemetryAt) {
+            nextTelemetryAt = time + TELEMETRY_INTERVAL_S
+            publish(engine, real != null, provider)
+        }
+    }
+
+    /** 读取手部追踪的全部关节并换算到特雷门琴本地坐标。两只手都不在场时返回 null。 */
+    private fun realHands(root: Entity, data: HandTrackingData): Pair<HandSkeleton?, HandSkeleton?>? {
+        val right = toSkeleton(root, data.right)
+        val left = toSkeleton(root, data.left)
+        return if (right == null && left == null) null else (right to left)
+    }
+
+    private fun toSkeleton(root: Entity, pose: HandPose?): HandSkeleton? {
+        if (pose == null) return null
+        val points = jointMap(pose) { position ->
+            val p = root.convertPositionFrom(position, null)
+            Vec3(p.x, p.y, p.z)
+        }
+        val palm = points[Joint.PALM] ?: return null
+        if (palm.x == 0f && palm.y == 0f && palm.z == 0f) return null
+        return HandSkeleton(points)
+    }
+
+    /** 把 SDK 的关节列表转成"关节名 → 位置"。手势判断只看距离,用全局坐标即可。 */
+    private fun jointMap(pose: HandPose, convert: (Vector3) -> Vec3): Map<Joint, Vec3> {
+        val points = HashMap<Joint, Vec3>(Joint.entries.size)
+        for (joint in pose.handJoints) {
+            val position = joint.position
+            if (!position.isFinite()) continue
+            val id = runCatching { Joint.valueOf(joint.index.name) }.getOrNull() ?: continue
+            points[id] = convert(position)
+        }
+        return points
+    }
+
+    /**
+     * 虚拟手演示:每种音色弹各自的曲子(见 [DemoMelody]),只取高潮片段,循环播放。
+     * 右手在音符之间平滑移动,所以是特雷门琴特有的滑音;左手在音量环上方上下移动,
+     * 每个音开头快速抬起(音头),随后回落,音符之间再收下去,所以音量一直在变。
+     * 曲子的调跟着当前音域自动平移;换了音色就从头开始弹新曲子。
+     */
+    private fun demoHands(now: Float, engine: ThereminEngine): Pair<HandSkeleton, HandSkeleton> {
+        val circuit = engine.circuit
+        val performance = demo?.takeIf { it.circuit === circuit } ?: DemoPerformance(circuit).also { demo = it }
+        val timbre = ThereminSession.timbre.value
+        if (timbre != demoTimbre) {
+            demoTimbre = timbre
+            demoStartedAt = now
+        }
+        val t = now - demoStartedAt
+        val low = ThereminSession.lowMidi.value
+        val high = ThereminSession.highMidi.value
+        // 录音乐器:演示优先用录音覆盖的音域
+        val zones = engine.synth.sampleBank[timbre]?.zones
+        val (demoLow, demoHigh) = if (zones != null) {
+            DemoMelody.preferRange(
+                timbre,
+                low,
+                high,
+                zones.first().midi - DEMO_SAMPLE_MARGIN,
+                zones.last().midi + DEMO_SAMPLE_MARGIN,
+            )
+        } else {
+            low to high
+        }
+        performance.update(timbre, demoLow, demoHigh)
+        // 虚拟手和音高天线在同一深度、同一高度,这样手到天线的距离正好等于 distance,音才准
+        val distance = performance.pitchDistanceAt(t)
+        val rodMidY = (ThereminLayout.pitchRodBase.y + ThereminLayout.pitchRodTop.y) / 2f
+        val right = Vec3(ThereminLayout.pitchRodBase.x + distance, rodMidY, 0f)
+        // 左手在音量环的正上方:抬起的高度就是手到环的距离
+        val volumeHeight = performance.volumeDistanceAt(t)
+        val left = Vec3(
+            ThereminLayout.volumeLoopCenter.x + ThereminLayout.volumeLoopRadius,
+            ThereminLayout.volumeLoopCenter.y + volumeHeight,
+            0f,
+        )
+        return HandSkeleton.single(right) to HandSkeleton.single(left)
+    }
+
+    /**
+     * 双手抓桌:两只手同时握拳、并且都靠近桌面时进入抓取。
+     * 抓取期间,桌面跟随双手中点平移(高度、距离、左右),并跟随两手连线的方向绕竖直轴转动;
+     * 不做俯仰和侧倾,所以桌面始终与地面平行。
+     */
+    private fun updateGrab(refs: ThereminSceneRefs, data: HandTrackingData) {
+        val root = refs.root ?: return
+        val transform = root.components[TransformComponent::class.java] ?: return
+        val leftPalm = globalPalm(data.left)
+        val rightPalm = globalPalm(data.right)
+        val leftSkeleton = data.left?.let { HandSkeleton(jointMap(it) { p -> Vec3(p.x, p.y, p.z) }) }
+        val rightSkeleton = data.right?.let { HandSkeleton(jointMap(it) { p -> Vec3(p.x, p.y, p.z) }) }
+        leftCurl = leftSkeleton?.curlRatio() ?: -1f
+        rightCurl = rightSkeleton?.curlRatio() ?: -1f
+        leftFist = leftSkeleton?.isFist() == true
+        rightFist = rightSkeleton?.isFist() == true
+
+        val table = transform.position
+        tablePosition = table
+        leftPalmPosition = leftPalm
+        rightPalmPosition = rightPalm
+        leftNear = leftPalm != null && isNearTable(leftPalm, table, 1f)
+        rightNear = rightPalm != null && isNearTable(rightPalm, table, 1f)
+
+        if (grabbing) {
+            // 已经在抓:用更宽松的条件保持,连续几帧不满足才真正松开
+            val holding = leftPalm != null && rightPalm != null &&
+                isNearTable(leftPalm, table, GRAB_HOLD_REACH_SCALE) &&
+                isNearTable(rightPalm, table, GRAB_HOLD_REACH_SCALE) &&
+                leftCurl in 0f..HandModel.FIST_RELEASE_RATIO && rightCurl in 0f..HandModel.FIST_RELEASE_RATIO
+            releaseFrames = if (holding) 0 else releaseFrames + 1
+            if (releaseFrames >= GRAB_DEBOUNCE_FRAMES) {
+                releaseGrab(refs)
+                grabFrames = 0
+            }
+        } else {
+            // 还没抓:两只手同时握拳并靠近桌面,连续几帧满足才开始抓
+            val starting = leftFist && rightFist && leftNear && rightNear
+            grabFrames = if (starting) grabFrames + 1 else 0
+            if (grabFrames >= GRAB_DEBOUNCE_FRAMES) {
+                grabbing = true
+                releaseFrames = 0
+                grabMid = Vector3(
+                    (leftPalm!!.x + rightPalm!!.x) / 2f,
+                    (leftPalm.y + rightPalm.y) / 2f,
+                    (leftPalm.z + rightPalm.z) / 2f,
+                )
+                grabAngle = atan2(rightPalm.z - leftPalm.z, rightPalm.x - leftPalm.x)
+                grabRigPosition = table
+                grabRigYaw = rigYaw
+                refs.setGrabHighlight(true)
+                Log.i(TAG, "grab start at y=${table.y} z=${table.z}")
+            }
+        }
+        if (!grabbing) return
+
+        val midX = (leftPalm!!.x + rightPalm!!.x) / 2f
+        val midY = (leftPalm.y + rightPalm.y) / 2f
+        val midZ = (leftPalm.z + rightPalm.z) / 2f
+        val newPosition = Vector3(
+            (grabRigPosition.x + midX - grabMid.x).coerceIn(-MAX_TABLE_SIDE_M, MAX_TABLE_SIDE_M),
+            (grabRigPosition.y + midY - grabMid.y).coerceIn(MIN_TABLE_HEIGHT, MAX_TABLE_HEIGHT),
+            (grabRigPosition.z + midZ - grabMid.z).coerceIn(-MAX_TABLE_DISTANCE, -MIN_TABLE_DISTANCE),
+        )
+        var delta = atan2(rightPalm.z - leftPalm.z, rightPalm.x - leftPalm.x) - grabAngle
+        while (delta > PI.toFloat()) delta -= 2f * PI.toFloat()
+        while (delta < -PI.toFloat()) delta += 2f * PI.toFloat()
+        rigYaw = grabRigYaw - delta
+
+        transform.setPosition(newPosition)
+        transform.setQuaternion(Quat(Vector3(0f, 1f, 0f), rigYaw))
+        refs.setColumnLength(newPosition.y - ThereminLayout.TABLE_TOP_THICKNESS - ThereminLayout.BASE_THICKNESS)
+    }
+
+    private fun releaseGrab(refs: ThereminSceneRefs) {
+        if (!grabbing) return
+        grabbing = false
+        refs.setGrabHighlight(false)
+        Log.i(TAG, "grab end")
+    }
+
+    /** 手掌是否在桌面附近。[scale] 用来在抓取保持阶段放宽范围。 */
+    private fun isNearTable(point: Vector3, table: Vector3, scale: Float): Boolean =
+        abs(point.x - table.x) < GRAB_REACH_X_M * scale &&
+            abs(point.z - table.z) < GRAB_REACH_Z_M * scale &&
+            abs(point.y - table.y) < GRAB_REACH_Y_M * scale
+
+    private fun globalPalm(pose: HandPose?): Vector3? {
+        if (pose == null) return null
+        val position = runCatching { pose[HandJoint.Index.PALM].position }.getOrNull() ?: return null
+        return position.takeIf { it.isFinite() && it != Vector3.ZERO }
+    }
+
+    private fun updateVisuals(refs: ThereminSceneRefs, engine: ThereminEngine) {
+        refs.rightMarkerAt = placeMarker(refs.rightMarker, engine.pitchHandPoint, refs.rightMarkerAt)
+        refs.leftMarkerAt = placeMarker(refs.leftMarker, engine.volumeHandPoint, refs.leftMarkerAt)
+        refs.pitchLineKey = placeLine(refs.pitchLine, engine.pitchHandPoint, engine.pitchContact, refs.pitchLineKey)
+        refs.volumeLineKey = placeLine(refs.volumeLine, engine.volumeHandPoint, engine.volumeContact, refs.volumeLineKey)
+    }
+
+    /** 把手标记放到"手上离天线最近的点";手不在场或离得太远时隐藏。返回新的缓存位置。 */
+    private fun placeMarker(marker: Entity?, hand: Vec3?, last: Vec3?): Vec3? {
+        if (marker == null) return null
+        val visible = hand != null &&
+            AntennaGeometry.distance(hand, ThereminLayout.cabinetCenter) < ThereminLayout.HAND_VISIBLE_RANGE_M
+        if (!visible) {
+            if (marker.enabled) marker.enabled = false
+            return null
+        }
+        if (!marker.enabled) marker.enabled = true
+        if (last != null && AntennaGeometry.distance(hand!!, last) < MOVE_EPSILON_M) return last
+        marker.components[TransformComponent::class.java]?.setPosition(Vector3(hand!!.x, hand.y, hand.z))
+        return hand
+    }
+
+    /** 把一根单位长度的细圆柱拉成"天线最近点 → 手上最近点"的连线。返回新的缓存键。 */
+    private fun placeLine(line: Entity?, hand: Vec3?, contact: Vec3, lastKey: Long): Long {
+        if (line == null) return Long.MIN_VALUE
+        val inRange = hand != null &&
+            AntennaGeometry.distance(hand, ThereminLayout.cabinetCenter) < ThereminLayout.HAND_VISIBLE_RANGE_M
+        if (!inRange) {
+            if (line.enabled) line.enabled = false
+            return Long.MIN_VALUE
+        }
+        val hand = hand!!
+        val dx = hand.x - contact.x
+        val dy = hand.y - contact.y
+        val dz = hand.z - contact.z
+        val length = sqrt(dx * dx + dy * dy + dz * dz)
+        if (length < 1e-4f) {
+            if (line.enabled) line.enabled = false
+            return Long.MIN_VALUE
+        }
+        if (!line.enabled) line.enabled = true
+
+        val key = keyOf(hand, contact)
+        if (key == lastKey) return lastKey
+        val transform = line.components[TransformComponent::class.java] ?: return lastKey
+
+        transform.setPosition(
+            Vector3((hand.x + contact.x) / 2f, (hand.y + contact.y) / 2f, (hand.z + contact.z) / 2f)
+        )
+        transform.setScaleVector(Vector3(ThereminLayout.LINE_RADIUS, length, ThereminLayout.LINE_RADIUS))
+
+        // 圆柱默认沿 +Y,把它转到连线方向:旋转轴 = Y × 方向,角度 = 两者夹角
+        val ux = dx / length
+        val uz = dz / length
+        val dot = (dy / length).coerceIn(-1f, 1f)
+        transform.setQuaternion(
+            when {
+                dot > 0.99999f -> Quat()
+                dot < -0.99999f -> Quat(Vector3(1f, 0f, 0f), PI.toFloat())
+                else -> Quat(Vector3(uz, 0f, -ux), acos(dot))
+            }
+        )
+        return key
+    }
+
+    private fun keyOf(hand: Vec3, contact: Vec3): Long {
+        fun q(v: Float): Long = (v * 2000f).toLong()
+        var h = 17L
+        h = h * 31 + q(hand.x)
+        h = h * 31 + q(hand.y)
+        h = h * 31 + q(hand.z)
+        h = h * 31 + q(contact.x)
+        h = h * 31 + q(contact.y)
+        h = h * 31 + q(contact.z)
+        return h
+    }
+
+    private fun publish(engine: ThereminEngine, realHands: Boolean, provider: HandTrackingProvider?) {
+        val telemetry = engine.telemetry()
+        val source = when {
+            realHands -> "裸手"
+            ThereminSession.demoEnabled.value && !ThereminSession.stageOpen.value -> "虚拟手"
+            else -> "无"
+        }
+        val status = if (provider == null) "未启动" else "${provider.supportState} / ${provider.state}"
+        mainHandler.post {
+            ThereminSession.telemetry.value = telemetry
+            ThereminSession.handSource.value = source
+            ThereminSession.trackingStatus.value = status
+        }
+        if (time >= nextLogAt) {
+            nextLogAt = time + LOG_INTERVAL_S
+            Log.i(
+                TAG,
+                String.format(
+                    Locale.US,
+                    "source=%s timbre=%s beat=%.1fHz gain=%.2f pitch=%.3fm volume=%.3fm tracking=%s " +
+                        "curl=%.2f/%.2f fist=%b/%b near=%b/%b grab=%b table=%s palmL=%s palmR=%s",
+                    source,
+                    ThereminSession.timbre.value.name,
+                    telemetry.beatHz,
+                    telemetry.volumeGain,
+                    telemetry.pitchDistanceM,
+                    telemetry.volumeDistanceM,
+                    status,
+                    leftCurl,
+                    rightCurl,
+                    leftFist,
+                    rightFist,
+                    leftNear,
+                    rightNear,
+                    grabbing,
+                    formatVector(tablePosition),
+                    formatVector(leftPalmPosition),
+                    formatVector(rightPalmPosition),
+                ),
+            )
+        }
+    }
+
+    private fun formatVector(v: Vector3?): String =
+        if (v == null) "-" else String.format(Locale.US, "(%.2f,%.2f,%.2f)", v.x, v.y, v.z)
+
+    private companion object {
+        const val TAG = "Theremin"
+        const val TELEMETRY_INTERVAL_S = 0.1f
+        const val LOG_INTERVAL_S = 0.5f
+        const val MOVE_EPSILON_M = 0.0005f
+
+        const val GRAB_REACH_X_M = 0.60f
+        const val GRAB_REACH_Z_M = 0.60f
+        const val GRAB_REACH_Y_M = 0.30f
+
+        /** 演示时允许超出录音音域多少个半音。 */
+        const val DEMO_SAMPLE_MARGIN = 2
+
+        /** 抓取保持阶段,判定范围放大的倍数。 */
+        const val GRAB_HOLD_REACH_SCALE = 1.3f
+
+        /** 开始抓取和松手都要连续满足这么多帧才生效(防抖)。 */
+        const val GRAB_DEBOUNCE_FRAMES = 3
+
+        const val MIN_TABLE_HEIGHT = 0.45f
+        const val MAX_TABLE_HEIGHT = 1.60f
+        const val MIN_TABLE_DISTANCE = 0.20f
+        const val MAX_TABLE_DISTANCE = 1.00f
+        const val MAX_TABLE_SIDE_M = 0.80f
+    }
+}

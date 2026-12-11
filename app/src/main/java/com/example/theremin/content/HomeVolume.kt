@@ -1,0 +1,136 @@
+package com.example.theremin.content
+
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.pm.PackageManager
+import android.util.Log
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import com.example.theremin.engine.ThereminEngine
+import com.pico.spatial.core.ecs.TransformComponent
+import com.pico.spatial.core.math.Vector3
+import com.pico.spatial.tracking.hand.HandTrackingProvider
+import com.pico.spatial.ui.foundation.content.SpatialView
+import com.pico.spatial.ui.foundation.dsl.registerSystem
+import com.pico.spatial.ui.foundation.dsl.unregisterSystem
+import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
+
+private const val TAG = "Theremin"
+
+private const val HAND_TRACKING_PERMISSION = "com.picovr.permission.HAND_TRACKING"
+private const val HAND_TRACKING_REQUEST_CODE = 4101
+
+/** 共享空间窗口里,桌面中心在窗口里的高度(米),以及立柱长度。窗口放不下一整张落地桌,只放一截短桌。 */
+private const val SHARED_TABLE_Y = -0.25f
+private const val SHARED_COLUMN_LENGTH = 0.25f
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
+/**
+ * 共享空间里的体积窗口:一张摆着特雷门琴的小桌,加一块挂在场景里的控制面板。
+ * 演奏时这个窗口会被最小化,真正的演奏在 Stage 里的小桌上进行。
+ */
+@Composable
+fun HomeVolume() {
+    val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
+    val density = LocalDensity.current
+    val navigator = LocalSpatialNavigator.current
+    val engine = remember { ThereminEngine(context) }
+    val refs = remember { ThereminSceneRefs() }
+    val provider = remember { HandTrackingProvider() }
+    val hudSize = with(density) { IntSize(HUD_WIDTH_DP.dp.roundToPx(), HUD_HEIGHT_DP.dp.roundToPx()) }
+    val stageOpen = ThereminSession.stageOpen.value
+    val stopRequested = ThereminSession.stopRequested.value
+
+    // Stage 打开后才能最小化窗口(SDK 要求先有 Stage);演奏期间把共享空间里的窗口收起来
+    LaunchedEffect(stageOpen) {
+        if (stageOpen) {
+            val minimized = navigator.minimizeWindowContainer()
+            ThereminSession.windowMinimized.value = minimized
+            Log.i(TAG, "minimizeWindowContainer: $minimized")
+        } else if (ThereminSession.windowMinimized.value) {
+            ThereminSession.windowMinimized.value = false
+            Log.i(TAG, "restoreWindowContainer after stage closed: ${navigator.restoreWindowContainer()}")
+        }
+    }
+
+    // 结束演奏:先恢复窗口(需要 Stage 还开着),再关闭 Stage
+    LaunchedEffect(stopRequested) {
+        if (!stopRequested) return@LaunchedEffect
+        ThereminSession.stopRequested.value = false
+        if (ThereminSession.windowMinimized.value) {
+            ThereminSession.windowMinimized.value = false
+            Log.i(TAG, "restoreWindowContainer: ${navigator.restoreWindowContainer()}")
+        }
+        navigator.closeStage()
+    }
+
+    DisposableEffect(Unit) {
+        ThereminSession.engine = engine
+        ThereminSession.refs = refs
+        ThereminSession.handTrackingProvider = provider
+        // 共享空间里条件不满足,start() 会返回 PENDING;进入 Full Space 后数据自动开始提供
+        provider.start()
+        registerSystem<ThereminSystem>()
+        onDispose {
+            Log.i(TAG, "HomeVolume disposed")
+            unregisterSystem<ThereminSystem>()
+            provider.stop()
+            engine.release()
+            ThereminSession.engine = null
+            ThereminSession.refs = null
+            ThereminSession.handTrackingProvider = null
+            refs.root?.destroy()
+            refs.root = null
+        }
+    }
+
+    // 手部追踪是运行时权限:启动时申请一次,用户允许后进入 Full Space 才能拿到手部数据
+    LaunchedEffect(activity) {
+        if (activity != null &&
+            ContextCompat.checkSelfPermission(activity, HAND_TRACKING_PERMISSION) != PackageManager.PERMISSION_GRANTED
+        ) {
+            ActivityCompat.requestPermissions(
+                activity,
+                arrayOf(HAND_TRACKING_PERMISSION),
+                HAND_TRACKING_REQUEST_CODE,
+            )
+        }
+    }
+
+    SpatialView(
+        modifier = Modifier.fillMaxSize(),
+        attachments = {
+            AttachmentPanel(ThereminSession.SHARED_HUD_PANEL_ID, size = hudSize) {
+                HudPanel()
+            }
+        },
+        initial = { content, attachments ->
+            buildThereminRig(
+                content,
+                attachments,
+                refs,
+                ThereminSession.SHARED_HUD_PANEL_ID,
+                SHARED_COLUMN_LENGTH,
+                Vector3(-0.10f, 0.50f, -0.12f),
+            )
+            refs.root?.components[TransformComponent::class.java]?.setPosition(Vector3(0f, SHARED_TABLE_Y, 0f))
+        },
+    )
+}

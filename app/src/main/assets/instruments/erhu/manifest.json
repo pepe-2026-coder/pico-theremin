@@ -1,0 +1,205 @@
+{
+  "sampleRate": 48000,
+  "zones": [
+    {
+      "midi": 62,
+      "file": "62_8.wav",
+      "baseHz": 291.031,
+      "loopStart": 7200,
+      "loopEnd": 55195,
+      "url": "https://raw.githubusercontent.com/sfzinstruments/aliexpress-erhu/main/Samples/sus/erhu_d5_sus_rr1.wav",
+      "license": "CC0 1.0",
+      "attribution": "Erhu samples by D. Smolken / sfzinstruments (github.com/sfzinstruments/aliexpress-erhu), CC0"
+    },
+    {
+      "midi": 63,
+      "file": "63_11.wav",
+      "baseHz": 310.881,
+      "loopStart": 7200,
+      "loopEnd": 55218,
+      "url": "https://raw.githubusercontent.com/sfzinstruments/aliexpress-erhu/main/Samples/sus/erhu_eb5_sus_rr1.wav",
+      "license": "CC0 1.0",
+      "attribution": "Erhu samples by D. Smolken / sfzinstruments (github.com/sfzinstruments/aliexpress-erhu), CC0"
+    },
+    {
+      "midi": 64,
+      "file": "64_10.wav",
+      "baseHz": 331.881,
+      "loopStart": 7200,
+      "loopEnd": 55217,
+      "url": "https://raw.githubusercontent.com/sfzinstruments/aliexpress-erhu/main/Samples/sus/erhu_e5_sus_rr1.wav",
+      "license": "CC0 1.0",
+      "attribution": "Erhu samples by D. Smolken / sfzinstruments (github.com/sfzinstruments/aliexpress-erhu), CC0"
+    },
+    {
+      "midi": 65,
+      "file": "65_14.wav",
+      "baseHz": 350.863,
+      "loopStart": 7200,
+      "loopEnd": 55219,
+      "url": "https://raw.githubusercontent.com/sfzinstruments/aliexpress-erhu/main/Samples/sus/erhu_f5_sus_rr1.wav",
+      "license": "CC0 1.0",
+      "attribution": "Erhu samples by D. Smolken / sfzinstruments (github.com/sfzinstruments/aliexpress-erhu), CC0"
+    },
+    {
+      "midi": 66,
+      "file": "66_16.wav",
+      "baseHz": 369.34,
+      "loopStart": 7200,
+      "loopEnd": 55156,
+      "url": "https://raw.githubusercontent.com/sfzinstruments/aliexpress-erhu/main/Samples/sus/erhu_gb5_sus_rr1.wav",
+      "license": "CC0 1.0",
+      "attribution": "Erhu samples by D. Smolken / sfzinstruments (github.com/sfzinstruments/aliexpress-erhu), CC0"
+    },
+    {
+      "midi": 67,
+      "file": "67_18.wav",
+      "baseHz": 393.093,
+      "loopStart": 7200,
+      "loopEnd": 55189,
+      "url": "https://raw.githubusercontent.com/sfzinstruments/aliexpress-erhu/main/Samples/sus/erhu_g5_sus_rr1.wav",
+      "license": "CC0 1.0",
+      "attribution": "Erhu samples by D. Smolken / sfzinstruments (github.com/sfzinstruments/aliexpress-erhu), CC0"
+    },
+    {
+      "midi": 68,
+      "file": "68_1.wav",
+      "baseHz": 415.622,
+      "loopStart": 7200,
+      "loopEnd": 55244,
+      "url": "https://raw.githubusercontent.com/sfzinstruments/aliexpress-erhu/main/Samples/sus/erhu_ab5_sus_rr1.wav",
+      "license": "CC0 1.0",
+      "attribution": "Erhu samples by D. Smolken / sfzinstruments (github.com/sfzinstruments/aliexpress-erhu), CC0"
+    },
+    {
+      "midi": 69,
+      "file": "69_0.wav",
+      "baseHz": 443.001,
+      "loopStart": 7200,
+      "loopEnd": 55200,
+      "url": "https://raw.githubusercontent.com/sfzinstruments/aliexpress-erhu/main/Samples/sus/erhu_a5_sus_rr1.wav",
+      "license": "CC0 1.0",
+      "attribution": "Erhu samples by D. Smolken / sfzinstruments (github.com/sfzinstruments/aliexpress-erhu), CC0"
+    },
+    {
+      "midi": 70,
+      "file": "70_4.wav",
+      "baseHz": 468.007,
+      "loopStart": 7200,
+      "loopEnd": 55199,
+      "url": "https://raw.githubusercontent.com/sfzinstruments/aliexpress-erhu/main/Samples/sus/erhu_bb5_sus_rr1.wav",
+      "license": "CC0 1.0",
+      "attribution": "Erhu samples by D. Smolken / sfzinstruments (github.com/sfzinstruments/aliexpress-erhu), CC0"
+    },
+    {
+      "midi": 71,
+      "file": "71_5.wav",
+      "baseHz": 494.533,
+      "loopStart": 7200,
+      "loopEnd": 55245,
+      "url": "https://raw.githubusercontent.com/sfzinstruments/aliexpress-erhu/main/Samples/sus/erhu_b5_sus_rr1.wav",
+      "license": "CC0 1.0",
+      "attribution": "Erhu samples by D. Smolken / sfzinstruments (github.com/sfzinstruments/aliexpress-erhu), CC0"
+    },
+    {
+      "midi": 72,
+      "file": "72_6.wav",
+      "baseHz": 526.977,
+      "loopStart": 7200,
+      "loopEnd": 55202,
+      "url": "https://raw.githubusercontent.com/sfzinstruments/aliexpress-erhu/main/Samples/sus/erhu_c6_sus_rr1.wav",
+      "license": "CC0 1.0",
+      "attribution": "Erhu samples by D. Smolken / sfzinstruments (github.com/sfzinstruments/aliexpress-erhu), CC0"
+    },
+    {
+      "midi": 73,
+      "file": "73_7.wav",
+      "baseHz": 552.485,
+      "loopStart": 7200,
+      "loopEnd": 55158,
+      "url": "https://raw.githubusercontent.com/sfzinstruments/aliexpress-erhu/main/Samples/sus/erhu_db6_sus_rr1.wav",
+      "license": "CC0 1.0",
+      "attribution": "Erhu samples by D. Smolken / sfzinstruments (github.com/sfzinstruments/aliexpress-erhu), CC0"
+    },
+    {
+      "midi": 74,
+      "file": "74_9.wav",
+      "baseHz": 591.317,
+      "loopStart": 7200,
+      "loopEnd": 55174,
+      "url": "https://raw.githubusercontent.com/sfzinstruments/aliexpress-erhu/main/Samples/sus/erhu_d6_sus_rr1.wav",
+      "license": "CC0 1.0",
+      "attribution": "Erhu samples by D. Smolken / sfzinstruments (github.com/sfzinstruments/aliexpress-erhu), CC0"
+    },
+    {
+      "midi": 75,
+      "file": "75_12.wav",
+      "baseHz": 621.442,
+      "loopStart": 7200,
+      "loopEnd": 55166,
+      "url": "https://raw.githubusercontent.com/sfzinstruments/aliexpress-erhu/main/Samples/sus/erhu_eb6_sus_rr1.wav",
+      "license": "CC0 1.0",
+      "attribution": "Erhu samples by D. Smolken / sfzinstruments (github.com/sfzinstruments/aliexpress-erhu), CC0"
+    },
+    {
+      "midi": 76,
+      "file": "76_13.wav",
+      "baseHz": 657.601,
+      "loopStart": 7200,
+      "loopEnd": 55229,
+      "url": "https://raw.githubusercontent.com/sfzinstruments/aliexpress-erhu/main/Samples/sus/erhu_e6_sus_rr1.wav",
+      "license": "CC0 1.0",
+      "attribution": "Erhu samples by D. Smolken / sfzinstruments (github.com/sfzinstruments/aliexpress-erhu), CC0"
+    },
+    {
+      "midi": 77,
+      "file": "77_15.wav",
+      "baseHz": 702.222,
+      "loopStart": 7200,
+      "loopEnd": 55185,
+      "url": "https://raw.githubusercontent.com/sfzinstruments/aliexpress-erhu/main/Samples/sus/erhu_f6_sus_rr1.wav",
+      "license": "CC0 1.0",
+      "attribution": "Erhu samples by D. Smolken / sfzinstruments (github.com/sfzinstruments/aliexpress-erhu), CC0"
+    },
+    {
+      "midi": 78,
+      "file": "78_17.wav",
+      "baseHz": 738.271,
+      "loopStart": 7200,
+      "loopEnd": 55182,
+      "url": "https://raw.githubusercontent.com/sfzinstruments/aliexpress-erhu/main/Samples/sus/erhu_gb6_sus_rr1.wav",
+      "license": "CC0 1.0",
+      "attribution": "Erhu samples by D. Smolken / sfzinstruments (github.com/sfzinstruments/aliexpress-erhu), CC0"
+    },
+    {
+      "midi": 79,
+      "file": "79_19.wav",
+      "baseHz": 784.969,
+      "loopStart": 7200,
+      "loopEnd": 55202,
+      "url": "https://raw.githubusercontent.com/sfzinstruments/aliexpress-erhu/main/Samples/sus/erhu_g6_sus_rr1.wav",
+      "license": "CC0 1.0",
+      "attribution": "Erhu samples by D. Smolken / sfzinstruments (github.com/sfzinstruments/aliexpress-erhu), CC0"
+    },
+    {
+      "midi": 80,
+      "file": "80_2.wav",
+      "baseHz": 828.77,
+      "loopStart": 7200,
+      "loopEnd": 55213,
+      "url": "https://raw.githubusercontent.com/sfzinstruments/aliexpress-erhu/main/Samples/sus/erhu_ab6_sus_rr1.wav",
+      "license": "CC0 1.0",
+      "attribution": "Erhu samples by D. Smolken / sfzinstruments (github.com/sfzinstruments/aliexpress-erhu), CC0"
+    },
+    {
+      "midi": 81,
+      "file": "81_3.wav",
+      "baseHz": 894.225,
+      "loopStart": 7200,
+      "loopEnd": 55188,
+      "url": "https://raw.githubusercontent.com/sfzinstruments/aliexpress-erhu/main/Samples/sus/erhu_a6_sus_rr1.wav",
+      "license": "CC0 1.0",
+      "attribution": "Erhu samples by D. Smolken / sfzinstruments (github.com/sfzinstruments/aliexpress-erhu), CC0"
+    }
+  ]
+}
