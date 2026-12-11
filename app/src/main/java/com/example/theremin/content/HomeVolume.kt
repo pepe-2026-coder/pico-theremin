@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import com.example.theremin.audio.SongAssets
 import com.example.theremin.engine.ThereminEngine
 import com.pico.spatial.core.ecs.TransformComponent
 import com.pico.spatial.core.math.Vector3
@@ -83,6 +84,7 @@ fun HomeVolume() {
 
     DisposableEffect(Unit) {
         ThereminSession.engine = engine
+        ThereminSession.songs.value = SongAssets.load(context)
         ThereminSession.refs = refs
         ThereminSession.handTrackingProvider = provider
         // 共享空间里条件不满足,start() 会返回 PENDING;进入 Full Space 后数据自动开始提供

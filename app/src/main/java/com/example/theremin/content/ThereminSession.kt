@@ -2,6 +2,8 @@ package com.example.theremin.content
 
 import androidx.compose.runtime.mutableStateOf
 import com.example.theremin.audio.HeterodyneSynth
+import com.example.theremin.audio.Song
+import com.example.theremin.audio.SongLibrary
 import com.example.theremin.audio.Timbre
 import com.example.theremin.audio.ThereminCircuit
 import com.example.theremin.engine.Telemetry
@@ -31,6 +33,12 @@ object ThereminSession {
 
     /** 拿不到真实手部位置时,用虚拟手自动演示(只在共享空间生效)。 */
     val demoEnabled = mutableStateOf(true)
+
+    /** 曲库(`assets/songs/` 下的 `.song` 文件),启动时由共享空间窗口读入。 */
+    val songs = mutableStateOf<List<Song>>(emptyList())
+
+    /** 当前选中的曲子 id。曲子和音色没有绑定关系。 */
+    val songId = mutableStateOf(SongLibrary.DEFAULT_ID)
 
     val muted = mutableStateOf(false)
 

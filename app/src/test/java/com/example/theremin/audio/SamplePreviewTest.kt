@@ -77,22 +77,23 @@ class SamplePreviewTest {
         synth.timbre = timbre
         synth.sampleBank = bank
 
-        val notes = DemoMelody.notes(timbre)
+        val song = SongFixtures.forTimbre(timbre)
+        val notes = song.notes.map { it.midi }
         val low = 36
         val high = 84
         val zones = bank[timbre]?.zones
         val (demoLow, demoHigh) = if (zones != null) {
-            DemoMelody.preferRange(timbre, low, high, zones.first().midi - 2, zones.last().midi + 2)
+            song.preferRange(low, high, zones.first().midi - 2, zones.last().midi + 2)
         } else {
             low to high
         }
-        val performance = DemoPerformance(circuit)
-        performance.update(timbre, demoLow, demoHigh)
-        val shift = DemoMelody.transposition(timbre, demoLow, demoHigh)!!
+        val performance = SongPerformance(circuit)
+        performance.update(song, demoLow, demoHigh)
+        val shift = song.transposition(demoLow, demoHigh)!!
 
         // 渲染两个循环:头一遍里,手每进入一个新的录音音区,都会听到那段录音自带的起音(音高会滑);
         // 音准只在第二遍里检查。试听文件也只写第二遍
-        val loopSeconds = DemoMelody.totalSeconds(timbre)
+        val loopSeconds = song.totalSeconds
         val pcm = ShortArray(((2 * loopSeconds + 0.3f) * sampleRate).toInt())
         val block = 64
         var t = 0f
@@ -114,8 +115,12 @@ class SamplePreviewTest {
         for (note in notes.indices) {
             val expected = NoteNames.hzFromMidi(notes[note] + shift)
             // 在音高稳定的保持段里取 3 个时间点(滑音开始之前)
-            val duration = DemoMelody.beats(timbre)[note] * DemoMelody.beatSeconds(timbre)
-            val stable = duration - minOf(DemoMelody.GLIDE_SECONDS, duration * 0.5f)
+            val duration = song.durationSeconds(note)
+            val stable = duration - minOf(
+                SongPhrasing.GLIDE_SECONDS,
+                duration * 0.5f,
+                song.durationSeconds(note + 1) * 0.5f,
+            )
             val first = stable * 0.3f
             val last = stable * 0.62f
             val offsets = floatArrayOf(first, (first + last) / 2f, last)
@@ -124,7 +129,7 @@ class SamplePreviewTest {
             var noteCents = 0.0
             var quiet = false
             for (offset in offsets) {
-                val centre = ((DemoMelody.startSeconds(timbre, note) + loopSeconds + offset) * sampleRate).toInt()
+                val centre = ((song.startSeconds(note) + loopSeconds + offset) * sampleRate).toInt()
                 val window = pcm.copyOfRange(centre - half, centre + half)
                 if (rms(window) < 0.02) quiet = true
                 noteCents += harmonicSumCents(window, expected)

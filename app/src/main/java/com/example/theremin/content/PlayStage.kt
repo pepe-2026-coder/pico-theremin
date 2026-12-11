@@ -38,7 +38,7 @@ private val DEFAULT_PLAY_POSE =
  * 仍在机箱顶面(桌面以上 10 厘米)之上,不会被机箱挡住。
  */
 internal const val HUD_WIDTH_DP = 680
-internal const val HUD_HEIGHT_DP = 760
+internal const val HUD_HEIGHT_DP = 850
 
 /**
  * 演奏时的紧凑面板:只留读数和"结束演奏",不挡视野。

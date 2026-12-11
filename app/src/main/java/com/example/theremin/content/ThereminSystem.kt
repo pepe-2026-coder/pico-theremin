@@ -3,9 +3,9 @@ package com.example.theremin.content
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
-import com.example.theremin.audio.DemoMelody
-import com.example.theremin.audio.DemoPerformance
 import com.example.theremin.audio.InstrumentSamples
+import com.example.theremin.audio.SongLibrary
+import com.example.theremin.audio.SongPerformance
 import com.example.theremin.audio.Timbre
 import com.example.theremin.audio.NoteNames
 import com.example.theremin.audio.ThereminCircuit
@@ -65,8 +65,8 @@ class ThereminSystem : System() {
     private var rightFist = false
 
     // 演示用的"演奏方案":曲子、音域或线性度变了才重算每个音对应的距离
-    private var demo: DemoPerformance? = null
-    private var demoTimbre: Timbre? = null
+    private var demo: SongPerformance? = null
+    private var demoSongId: String? = null
     private var demoStartedAt = 0f
     private var publishedBank: Map<Timbre, InstrumentSamples>? = null
     private var grabFrames = 0
@@ -164,27 +164,26 @@ class ThereminSystem : System() {
     }
 
     /**
-     * 虚拟手演示:每种音色弹各自的曲子(见 [DemoMelody]),只取高潮片段,循环播放。
-     * 右手在音符之间平滑移动,所以是特雷门琴特有的滑音;左手在音量环上方上下移动,
-     * 每个音开头快速抬起(音头),随后回落,音符之间再收下去,所以音量一直在变。
-     * 曲子的调跟着当前音域自动平移;换了音色就从头开始弹新曲子。
+     * 虚拟手演示:放曲库里当前选中的那首(见 [SongLibrary]),循环播放。
+     * 右手在音高之间平滑移动,所以是特雷门琴特有的滑音;左手在音量环上方上下移动,
+     * 每个音开头快速抬起(音头),随后回落,所以音量一直在变(规则见 [SongPhrasing])。
+     * 曲子的调跟着当前音域自动平移;换了曲子就从头开始放,换音色不打断。
      */
-    private fun demoHands(now: Float, engine: ThereminEngine): Pair<HandSkeleton, HandSkeleton> {
+    private fun demoHands(now: Float, engine: ThereminEngine): Pair<HandSkeleton, HandSkeleton>? {
+        val song = SongLibrary.select(ThereminSession.songs.value, ThereminSession.songId.value) ?: return null
         val circuit = engine.circuit
-        val performance = demo?.takeIf { it.circuit === circuit } ?: DemoPerformance(circuit).also { demo = it }
-        val timbre = ThereminSession.timbre.value
-        if (timbre != demoTimbre) {
-            demoTimbre = timbre
+        val performance = demo?.takeIf { it.circuit === circuit } ?: SongPerformance(circuit).also { demo = it }
+        if (song.id != demoSongId) {
+            demoSongId = song.id
             demoStartedAt = now
         }
         val t = now - demoStartedAt
         val low = ThereminSession.lowMidi.value
         val high = ThereminSession.highMidi.value
         // 录音乐器:演示优先用录音覆盖的音域
-        val zones = engine.synth.sampleBank[timbre]?.zones
+        val zones = engine.synth.sampleBank[ThereminSession.timbre.value]?.zones
         val (demoLow, demoHigh) = if (zones != null) {
-            DemoMelody.preferRange(
-                timbre,
+            song.preferRange(
                 low,
                 high,
                 zones.first().midi - DEMO_SAMPLE_MARGIN,
@@ -193,7 +192,7 @@ class ThereminSystem : System() {
         } else {
             low to high
         }
-        performance.update(timbre, demoLow, demoHigh)
+        performance.update(song, demoLow, demoHigh)
         // 虚拟手和音高天线在同一深度、同一高度,这样手到天线的距离正好等于 distance,音才准
         val distance = performance.pitchDistanceAt(t)
         val rodMidY = (ThereminLayout.pitchRodBase.y + ThereminLayout.pitchRodTop.y) / 2f

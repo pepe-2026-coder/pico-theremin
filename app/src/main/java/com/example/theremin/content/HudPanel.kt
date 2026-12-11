@@ -100,7 +100,7 @@ private val SWITCH_SCALE_PADDING = 10.dp
 
 /**
  * 挂在场景里的控制面板:实时显示两个振荡器的频率、差频和天线电容,
- * 并提供"开始/结束演奏"、演示、静音、音色选择、音域下拉框和两个调音滑块。
+ * 并提供"开始/结束演奏"、演示、静音、曲目选择、音色选择、音域下拉框和两个调音滑块。
  */
 @Composable
 fun HudPanel() {
@@ -184,6 +184,16 @@ fun HudPanel() {
             }
             SwitchControl("演示", demo) { ThereminSession.demoEnabled.value = it }
             SwitchControl("静音", muted) { ThereminSession.muted.value = it }
+        }
+
+        Spacer(Modifier.height(CONTROL_GAP))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(LABEL_GAP),
+            verticalAlignment = Alignment.Top,
+        ) {
+            ControlLabel("曲目")
+            SongSelector()
         }
 
         Spacer(Modifier.height(CONTROL_GAP))
@@ -367,6 +377,39 @@ private fun SliderRow(
             color = PicoTheme.colorScheme.labelPrimary,
             modifier = Modifier.width(VALUE_WIDTH),
         )
+    }
+}
+
+/**
+ * 曲目选择:曲库里所有 `.song` 文件,按 `order` 排好。
+ * 曲子和音色没有绑定关系,同一首曲子换任何音色都能弹。
+ */
+@Composable
+private fun SongSelector(contentPadding: PaddingValues = TIMBRE_BUTTON_PADDING) {
+    val songs = ThereminSession.songs.value
+    val current = ThereminSession.songId.value
+    if (songs.isEmpty()) {
+        Text(
+            "曲库为空",
+            style = PicoTheme.typography.bodyLarge,
+            color = PicoTheme.colorScheme.labelSecondary,
+        )
+        return
+    }
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(CONTROL_GAP),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        songs.forEach { song ->
+            ToggleButton(
+                checked = current == song.id,
+                onCheckedChange = { ThereminSession.songId.value = song.id },
+                size = ToggleButtonDefaults.Max,
+                contentPadding = contentPadding,
+            ) {
+                Text(song.title)
+            }
+        }
     }
 }
 
