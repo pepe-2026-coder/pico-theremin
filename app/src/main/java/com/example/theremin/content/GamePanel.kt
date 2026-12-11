@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.sp
 import com.example.theremin.audio.NoteNames
 import com.example.theremin.game.GameDifficulty
 import com.example.theremin.game.GameHud
+import com.example.theremin.game.GamePlayMode
 import com.example.theremin.game.GameSession
 import com.pico.spatial.ui.design.Button
 import com.pico.spatial.ui.design.ButtonDefaults
@@ -44,9 +45,9 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.ceil
 
-/** 面板高度(和演奏面板一样 400×400dp,真机上调排版就在这个尺寸里排)。 */
-internal const val GAME_PANEL_WIDTH_DP = 400
-internal const val GAME_PANEL_HEIGHT_DP = 400
+/** 游戏面板尺寸:比演奏面板高一点,多一行"演奏模式"选择。 */
+internal const val GAME_PANEL_WIDTH_DP = 420
+internal const val GAME_PANEL_HEIGHT_DP = 480
 
 /** 主按钮 / 次按钮高度。 */
 private val GAME_PRIMARY_HEIGHT = 64.dp
@@ -63,10 +64,12 @@ private val DIFFICULTY_HEIGHT = 44.dp
 fun GamePanel(
     hud: GameHud,
     adjusting: Boolean,
+    playMode: GamePlayMode,
     onStart: () -> Unit,
     onRestart: () -> Unit,
     onExit: () -> Unit,
     onDifficulty: (GameDifficulty) -> Unit,
+    onPlayMode: (GamePlayMode) -> Unit,
     onAdjustStart: () -> Unit,
     onAdjustDone: () -> Unit,
 ) {
@@ -87,10 +90,18 @@ fun GamePanel(
                 }
             } else {
                 when (hud.phase) {
-                    GameSession.Phase.READY -> ReadyPage(hud, onStart, onExit, onDifficulty, onAdjustStart)
+                    GameSession.Phase.READY -> ReadyPage(
+                        hud,
+                        playMode,
+                        onStart,
+                        onExit,
+                        onDifficulty,
+                        onPlayMode,
+                        onAdjustStart,
+                    )
                     GameSession.Phase.COUNTDOWN -> CountdownPage(hud, onExit)
-                    GameSession.Phase.PLAYING -> PlayingPage(hud, onRestart, onExit)
-                    GameSession.Phase.FINISHED -> SummaryPage(hud, onRestart, onExit)
+                    GameSession.Phase.PLAYING -> PlayingPage(hud, playMode, onRestart, onExit)
+                    GameSession.Phase.FINISHED -> SummaryPage(hud, playMode, onRestart, onExit)
                 }
             }
         }
@@ -101,9 +112,11 @@ fun GamePanel(
 @Composable
 private fun ColumnScope.ReadyPage(
     hud: GameHud,
+    playMode: GamePlayMode,
     onStart: () -> Unit,
     onExit: () -> Unit,
     onDifficulty: (GameDifficulty) -> Unit,
+    onPlayMode: (GamePlayMode) -> Unit,
     onAdjustStart: () -> Unit,
 ) {
     ConsoleHeader(
@@ -127,9 +140,25 @@ private fun ColumnScope.ReadyPage(
         }
     }
 
-    Spacer(Modifier.height(10.dp))
+    Spacer(Modifier.height(8.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        GamePlayMode.entries.forEach { mode ->
+            ModeButton(
+                mode = mode,
+                selected = mode == playMode,
+                modifier = Modifier.weight(1f).height(DIFFICULTY_HEIGHT),
+                onClick = { onPlayMode(mode) },
+            )
+        }
+    }
+
+    Spacer(Modifier.height(8.dp))
     Text(
-        text = "音符从远处滑到判定线,右手在标尺上对准目标环",
+        text = if (playMode == GamePlayMode.REAL) {
+            "真实演奏:音高按手到天线的距离,右手跟着标尺上的目标环找音"
+        } else {
+            "简单演奏:右手在跑道哪一格就发哪个音,完全和跑道音符对齐"
+        },
         style = consoleCaptionStyle(),
         color = ConsoleColor.dim,
         maxLines = 2,
@@ -224,7 +253,12 @@ private fun ColumnScope.CountdownPage(hud: GameHud, onExit: () -> Unit) {
 
 /** 演奏页:目标音、音分偏差、得分、连击、进度。 */
 @Composable
-private fun ColumnScope.PlayingPage(hud: GameHud, onRestart: () -> Unit, onExit: () -> Unit) {
+private fun ColumnScope.PlayingPage(
+    hud: GameHud,
+    playMode: GamePlayMode,
+    onRestart: () -> Unit,
+    onExit: () -> Unit,
+) {
     val cents = hud.currentCents
     val centsColor = when {
         cents == null -> ConsoleColor.dim
@@ -336,12 +370,17 @@ private fun ColumnScope.PlayingPage(hud: GameHud, onRestart: () -> Unit, onExit:
         ExitButton(onExit, Modifier.weight(1.15f).height(GAME_SECONDARY_HEIGHT))
     }
     Spacer(Modifier.height(8.dp))
-    FootHint(hud.hint.ifBlank { "${hud.difficulty.label} · 只判音准" })
+    FootHint(hud.hint.ifBlank { "${playMode.label} · ${hud.difficulty.label} · 只判音准" })
 }
 
 /** 结算页:评级、得分、完美/良好/失误、连击和平均偏差,可再来一次。 */
 @Composable
-private fun ColumnScope.SummaryPage(hud: GameHud, onRestart: () -> Unit, onExit: () -> Unit) {
+private fun ColumnScope.SummaryPage(
+    hud: GameHud,
+    playMode: GamePlayMode,
+    onRestart: () -> Unit,
+    onExit: () -> Unit,
+) {
     val summary = hud.summary
     ConsoleHeader(
         eyebrow = "RESULT",
@@ -414,7 +453,36 @@ private fun ColumnScope.SummaryPage(hud: GameHud, onRestart: () -> Unit, onExit:
     Spacer(Modifier.height(8.dp))
     ExitButton(onExit, Modifier.fillMaxWidth().height(GAME_SECONDARY_HEIGHT))
     Spacer(Modifier.height(8.dp))
-    FootHint(hud.hint.ifBlank { "${hud.difficulty.label} · 只判音准" })
+    FootHint(hud.hint.ifBlank { "${playMode.label} · ${hud.difficulty.label} · 只判音准" })
+}
+
+/** 演奏模式:真实演奏 / 简单演奏。 */
+@Composable
+private fun ModeButton(
+    mode: GamePlayMode,
+    selected: Boolean,
+    modifier: Modifier,
+    onClick: () -> Unit,
+) {
+    Button(
+        onClick = onClick,
+        modifier = modifier,
+        size = ButtonDefaults.Max,
+        shape = RoundedCornerShape(13.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = if (selected) ConsoleColor.brass else ConsoleColor.surface,
+            contentColor = if (selected) ConsoleColor.onBrass else ConsoleColor.ivory,
+        ),
+        contentPadding = PaddingValues(horizontal = 6.dp),
+    ) {
+        Text(
+            text = mode.label,
+            style = PicoTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = if (selected) ConsoleColor.onBrass else ConsoleColor.ivory,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
 }
 
 /**

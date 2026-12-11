@@ -52,6 +52,18 @@ class ThereminEngine(context: Context) {
         private set
 
     /**
+     * 游戏"简单演奏"的音高覆盖(Hz):非 null 时声音用它对应的音,而不是手到天线的距离。
+     * 由 GameSystem 每帧写入;真实演奏 / 自由演奏时保持 null。
+     */
+    var pitchOverrideHz: Double? = null
+
+    /**
+     * 游戏"简单演奏"的音量覆盖(0..1):非 null 时不用左手在音量环上方也能出声。
+     * 真实演奏 / 自由演奏时保持 null。
+     */
+    var volumeOverrideGain: Double? = null
+
+    /**
      * 乐器当前的宽度倍数(1 = 原始宽度,见 [ThereminLayout.MIN_STRETCH])。
      * 由每帧逻辑按当前正在演奏的那台琴设置;加宽之后天线的位置跟着往外,测距仍按真实米数算。
      */
@@ -119,17 +131,29 @@ class ThereminEngine(context: Context) {
             volumeDistanceM = Float.POSITIVE_INFINITY
         }
 
-        synth.targetPitchDistanceM = pitchDistanceM.toDouble()
-        synth.targetVolumeDistanceM = volumeDistanceM.toDouble()
+        // 简单演奏:音高/音量直接听覆盖值,不再看手到天线的距离和左手位置
+        val overrideHz = pitchOverrideHz
+        val soundingDistance = if (overrideHz != null) {
+            circuit.distanceForBeatHz(overrideHz)
+        } else {
+            pitchDistanceM.toDouble()
+        }
+        val volumeOverride = volumeOverrideGain
+        synth.targetPitchDistanceM = soundingDistance
+        synth.targetVolumeDistanceM = if (volumeOverride != null) circuit.volumeFarM else volumeDistanceM.toDouble()
         // 手不在环上方时把门限拉到 0:音高还在跟手,但没有声音
-        synth.volumeGate = if (volumeActive) 1.0 else 0.0
+        synth.volumeGate = when {
+            volumeOverride != null -> volumeOverride
+            volumeActive -> 1.0
+            else -> 0.0
+        }
         // 手不在场,或离音高天线超过感应范围:渐变到静音,不会一直响最低音
         val far = circuit.pitchFarM
         synth.rangeGate = when {
             right == null -> 0.0
-            pitchDistanceM <= far -> 1.0
-            pitchDistanceM >= far + RANGE_MARGIN_M -> 0.0
-            else -> 1.0 - (pitchDistanceM - far) / RANGE_MARGIN_M
+            soundingDistance <= far -> 1.0
+            soundingDistance >= far + RANGE_MARGIN_M -> 0.0
+            else -> 1.0 - (soundingDistance - far) / RANGE_MARGIN_M
         }
     }
 

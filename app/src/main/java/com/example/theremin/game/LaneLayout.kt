@@ -38,8 +38,11 @@ class LaneLayout(lowMidi: Int, highMidi: Int) {
         return ((topMidi - midi) / span).coerceIn(0f, 1f)
     }
 
-    /** [position] 位置对应的音高(四舍五入,用来画参考线)。 */
-    fun midiAt(position: Float): Int = topMidi - (position.coerceIn(0f, 1f) * spanSemitones).toInt()
+    /** [position] 位置对应的浮点音高(连续,用来做简单演奏的取整)。 */
+    fun midiAtFloat(position: Float): Float = topMidi - position.coerceIn(0f, 1f) * spanSemitones
+
+    /** [position] 位置对应的音高(向下取整,用来画参考线)。 */
+    fun midiAt(position: Float): Int = midiAtFloat(position).toInt()
 
     companion object {
         /** 带子最少铺一个八度。 */

@@ -92,8 +92,8 @@ private const val LANE_HEIGHT_DP = 400
 private val LANE_POSITION = Vector3(0.30f, 0.78f, -0.62f)
 private const val LANE_USER_DISTANCE_M = 1.2f
 
-/** 游戏面板和演奏面板同尺寸同位置:左斜前,不挡音高带。 */
-private val GAME_PANEL_POSITION = PLAY_HUD_POSITION
+/** 游戏面板:比演奏面板高一点(多一行演奏模式),还在左斜前。 */
+private val GAME_PANEL_POSITION = Vector3(-0.46f, 0.60f, -0.60f)
 
 /**
  * 演奏用的 Stage(Full Space)。
@@ -109,6 +109,9 @@ fun PlayStage() {
     val density = LocalDensity.current
     val hudSize = with(density) { IntSize(PLAY_HUD_WIDTH_DP.dp.roundToPx(), PLAY_HUD_HEIGHT_DP.dp.roundToPx()) }
     val scopeSize = with(density) { IntSize(SCOPE_WIDTH_DP.dp.roundToPx(), SCOPE_HEIGHT_DP.dp.roundToPx()) }
+    val gameSize = with(density) {
+        IntSize(GAME_PANEL_WIDTH_DP.dp.roundToPx(), GAME_PANEL_HEIGHT_DP.dp.roundToPx())
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -144,14 +147,16 @@ fun PlayStage() {
             // 面板会飘在共享空间的原点。所以只在 Stage 真正打开之后才声明它们。
             if (ThereminSession.stageOpen.value) {
                 if (ThereminSession.gameMode.value) {
-                    AttachmentPanel(ThereminSession.GAME_PANEL_ID, size = hudSize) {
+                    AttachmentPanel(ThereminSession.GAME_PANEL_ID, size = gameSize) {
                         GamePanel(
                             hud = ThereminSession.gameHud.value ?: fallbackGameHud(),
                             adjusting = ThereminSession.gameAdjusting.value,
+                            playMode = ThereminSession.gamePlayMode.value,
                             onStart = { ThereminSession.gameCommand = GameCommand.Start },
                             onRestart = { ThereminSession.gameCommand = GameCommand.Restart },
                             onExit = { ThereminSession.stopRequested.value = true },
                             onDifficulty = { ThereminSession.gameCommand = GameCommand.SetDifficulty(it) },
+                            onPlayMode = { ThereminSession.gamePlayMode.value = it },
                             onAdjustStart = { ThereminSession.gameAdjusting.value = true },
                             onAdjustDone = { ThereminSession.gameAdjusting.value = false },
                         )

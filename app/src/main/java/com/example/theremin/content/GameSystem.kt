@@ -5,11 +5,19 @@ import android.os.Looper
 import android.util.Log
 import com.example.theremin.audio.NoteNames
 import com.example.theremin.audio.SongLibrary
+import com.example.theremin.engine.Joint
 import com.example.theremin.engine.ThereminEngine
+import com.example.theremin.engine.ThereminLayout
 import com.example.theremin.game.GameAutoPlayer
 import com.example.theremin.game.GameCommand
 import com.example.theremin.game.GameController
+import com.example.theremin.game.GameLaneFrame
+import com.example.theremin.game.GamePlayMode
 import com.example.theremin.game.GameSession
+import com.example.theremin.game.LaneLayout
+import com.example.theremin.game.PlayArea
+import com.example.theremin.game.RunwayMapper
+import kotlin.math.roundToInt
 import com.pico.spatial.core.ecs.SceneUpdateContext
 import com.pico.spatial.core.ecs.System
 
@@ -80,20 +88,65 @@ class GameSystem : System() {
             controller.submit(GameCommand.Start)
         }
 
-        controller.tick(context.deltaTime, playerMidi(engine))
+        // 演奏模式决定"音高从哪来":真实演奏按到手到天线的距离,简单演奏按手在跑道上的位置
+        val mode = ThereminSession.gamePlayMode.value
+        val mapper = RunwayMapper(
+            circuit = engine.circuit,
+            playArea = PlayArea(
+                rodX = ThereminLayout.pitchRodBaseAt(engine.stretch).x,
+                nearM = engine.circuit.pitchNearM.toFloat(),
+                farM = engine.circuit.pitchFarM.toFloat(),
+            ),
+            lane = controller.session?.lane ?: LaneLayout(48, 84),
+            mode = mode,
+        )
+        val handX = engine.rightHand?.points?.get(Joint.PALM)?.x
+        val handPresent = engine.pitchHandPoint != null && handX != null
+        val distance = engine.pitchDistanceM
+        var currentPlayerMidi: Float? = null
+        var playerPosition: Float? = null
+        var pitchOverrideHz: Double? = null
+        var volumeOverrideGain: Double? = null
+        if (GAME_AUTOPLAY_DEBUG) {
+            currentPlayerMidi = controller.session?.let { GameAutoPlayer.pitchMidi(it, controller.time) }
+            playerPosition = currentPlayerMidi?.let { mapper.positionForMidi(it.roundToInt()) }
+        } else if (mode == GamePlayMode.SIMPLE) {
+            // 简单演奏:手在跑道的哪一格就发哪个音(离散到最近的半音),不用左手也出声
+            if (handPresent && handX != null) {
+                val position = mapper.positionForHand(distance, handX)
+                val note = mapper.noteAtPosition(position)
+                currentPlayerMidi = note.toFloat()
+                playerPosition = position
+                pitchOverrideHz = NoteNames.hzFromMidi(note)
+                volumeOverrideGain = 1.0
+            }
+        } else {
+            currentPlayerMidi = realPlayerMidi(engine)
+            if (handPresent && handX != null) {
+                playerPosition = mapper.positionForHand(distance, handX)
+            }
+        }
+        // 给 ThereminSystem 拿去覆盖引擎(它每帧读这两个值)
+        ThereminSession.gamePitchOverrideHz = pitchOverrideHz
+        ThereminSession.gameVolumeOverrideGain = volumeOverrideGain
+
+        controller.tick(context.deltaTime, currentPlayerMidi)
 
         // 3D 斜音符跑道每帧更新(音符位置要跟手一样顺,不能等 30fps 的面板刷新)
-        ThereminSession.gameRunway?.update(controller.laneFrame())
+        ThereminSession.gameRunway?.update(
+            GameLaneFrame.from(controller.session, controller.time, mapper, playerPosition),
+        )
 
         if (controller.exitRequested) {
             controller.reset()
             ThereminSession.stopRequested.value = true
         }
 
+        // 真实演奏才画"手 → 目标环":简单演奏的音高不看距离,那个环会误导
         ThereminSession.gameMarkers?.update(
             engine = engine,
             targetMidi = controller.currentTargetMidi,
-            enabled = controller.session != null,
+            enabled = controller.session != null && mode == GamePlayMode.REAL,
         )
 
         if (time >= nextPublishAt) {
@@ -101,12 +154,8 @@ class GameSystem : System() {
         }
     }
 
-    /** 这一帧的玩家音高(浮点 MIDI);没有手 / 不在感应范围内时返回 null。 */
-    private fun playerMidi(engine: ThereminEngine): Float? {
-        if (GAME_AUTOPLAY_DEBUG) {
-            val session = controller.session ?: return null
-            return GameAutoPlayer.pitchMidi(session, controller.time)
-        }
+    /** 真实演奏:这一帧的玩家音高(浮点 MIDI);没有手 / 不在感应范围内时返回 null。 */
+    private fun realPlayerMidi(engine: ThereminEngine): Float? {
         val distance = engine.pitchDistanceM
         if (engine.pitchHandPoint == null || !distance.isFinite() || distance > engine.circuit.pitchFarM) {
             return null
@@ -140,6 +189,8 @@ class GameSystem : System() {
         ThereminSession.gameMarkers?.hide()
         ThereminSession.gameRunway?.hide()
         ThereminSession.gameCommand = null
+        ThereminSession.gamePitchOverrideHz = null
+        ThereminSession.gameVolumeOverrideGain = null
         mainHandler.post {
             ThereminSession.gameHud.value = null
         }

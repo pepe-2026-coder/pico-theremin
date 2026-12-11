@@ -16,6 +16,7 @@ import com.example.theremin.engine.HandModel
 import com.example.theremin.engine.HandSkeleton
 import com.example.theremin.engine.Joint
 import com.example.theremin.engine.ThereminEngine
+import com.example.theremin.game.GamePlayMode
 import com.example.theremin.engine.ThereminLayout
 import com.example.theremin.engine.Vec3
 import com.pico.spatial.core.ecs.Entity
@@ -143,6 +144,10 @@ class ThereminSystem : System() {
         // 游戏面板进"调整模式"时放开,和自由演奏完全一样,退出调整模式就重新锁死。
         val gameLocked = ThereminSession.gameMode.value && !ThereminSession.gameAdjusting.value
         engine.stretch = refs.stretch
+        // 游戏"简单演奏":音高/音量用跑道上的映射,不再按到手到天线的距离
+        engine.pitchOverrideHz = ThereminSession.gamePitchOverrideHz
+        engine.volumeOverrideGain = ThereminSession.gameVolumeOverrideGain
+
         val real = data?.let { realHands(root, it) }
 
         // 前面板 POWER 开关:切换静音/发声,拨杆和指示灯跟着走。
@@ -498,7 +503,10 @@ class ThereminSystem : System() {
         val hand = if (showHands) engine.pitchHandPoint else null
         val inRange = hand != null &&
             AntennaGeometry.distance(hand, ThereminLayout.cabinetCenter) < ThereminLayout.HAND_VISIBLE_RANGE_M
-        if (!ThereminSession.pitchRuler.value || !inRange) {
+        // 简单演奏时音高已经不看距离了,标尺会误导,整排收起
+        val simplePlay = ThereminSession.gameMode.value &&
+            ThereminSession.gamePlayMode.value == GamePlayMode.SIMPLE
+        if (!ThereminSession.pitchRuler.value || simplePlay || !inRange) {
             if (ruler.visible > 0) ruler.hide()
             ruler.lineKey = Long.MIN_VALUE
             return

@@ -1,5 +1,7 @@
 package com.example.theremin.content
 
+import com.example.theremin.audio.ThereminCircuit
+import com.example.theremin.engine.ThereminLayout
 import com.example.theremin.game.GameDifficulty
 import com.example.theremin.game.GameLaneFrame
 import com.example.theremin.game.GameSession
@@ -18,17 +20,14 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlinx.coroutines.yield
 
-/**
- * 判定线中心(桌面本地坐标,米):乐器前上方一点、胸口高度。
- * 太近会糊满视野:现在离人约 0.8 米,抬到 1.2 米高,音符从远上方滑下来。
- */
-private val RUNWAY_JUDGE_POSITION = Vector3(0.24f, 0.40f, -0.42f)
+/** 判定线的高度和进深(桌面本地坐标,米):乐器前上方、胸口高度。 */
+private const val RUNWAY_JUDGE_Y_M = 0.40f
+private const val RUNWAY_JUDGE_Z_M = -0.42f
 
-/** 跑道向远处抬起的角度。 */
+/** 跑道向远处抬起的角度:判定线在前下方,音符从远上方滑下来。 */
 private const val RUNWAY_TILT_DEGREES = 30f
 
-/** 跑道宽度和判定线到最远端的长度(米)。 */
-private const val RUNWAY_WIDTH_M = 0.50f
+/** 判定线到最远端的长度(米)。宽度不用常量:和演奏区域同宽(见 [GameLaneFrame.laneWidthM])。 */
 private const val RUNWAY_LENGTH_M = 0.95f
 
 /** 音符滚动速度(米/秒):[GameLaneFrame.LOOKAHEAD_SECONDS] 秒正好走完整条跑道。 */
@@ -62,16 +61,20 @@ private val CURSOR_BAD_COLOR = Color4(0.95f, 0.52f, 0.38f, 1f)
 /**
  * 游戏模式的 3D 斜音符跑道。
  *
- * 判定线在乐器后方、胸口高度;跑道向远处抬高 [RUNWAY_TILT_DEGREES] 度,
- * 音符块按"已经过去 / 还有多久"沿跑道滑下来,越过判定线时判定。
- * 横轴是音高(高音在左、低音在右,和手往右音变低一致),颜色跟音高标尺同一套音级色;
- * 判定线上有当前目标音的"闸门",还有一个跟着手走的反馈光标。
+ * **宽度和演奏区域同宽**(右手到音高天线的近端..远端,约 0.57 米),判定线在乐器前上方,
+ * 跑道向远处抬起 [RUNWAY_TILT_DEGREES] 度。横轴 = 右手在演奏区域里的位置
+ * (0 = 靠天线/高音,1 = 最远/低音),纵深 = 时间;音符按音级配色从远上方滑到判定线。
  *
- * 实体在 [buildGameRunway] 里搭好、挂在琴的 root 下(跟着桌子走);
- * 每帧只改 Transform 和材质颜色,不新建实体。没开游戏 / 准备页时音符和光标整组隐藏。
+ * 真实演奏模式下音符画在"手该在的距离"上;简单演奏模式下当前音域均匀铺满整条跑道
+ * (位置由 [com.example.theremin.game.RunwayMapper] 统一算好,这里只管画)。
+ *
+ * 实体在 [buildGameRunway] 里搭好、挂在琴的 root 下(跟着桌子走);每帧只改 Transform
+ * 和材质颜色,不新建实体。没开游戏 / 准备页时音符和光标整组隐藏。
  */
 class GameRunway {
     private var root: Entity? = null
+    private var laneWidthM: Float = 0f
+    private var laneX: Float = Float.NaN
 
     private val noteBars = ArrayList<ModelEntity>(NOTE_POOL)
     private val noteMaterials = ArrayList<UnlitMaterial>(NOTE_POOL)
@@ -83,8 +86,9 @@ class GameRunway {
     private var cursorStick: ModelEntity? = null
     private var cursorMaterial: UnlitMaterial? = null
 
-    internal fun bind(root: Entity) {
+    internal fun bind(root: Entity, widthM: Float) {
         this.root = root
+        laneWidthM = widthM
     }
 
     internal fun addNote(bar: ModelEntity, material: UnlitMaterial) {
@@ -107,9 +111,16 @@ class GameRunway {
         cursorMaterial = material
     }
 
-    /** 每帧更新:八度参考线、音符、目标闸门、手部光标。 */
+    /** 每帧更新:跑道跟着乐器宽度挪、八度参考线、音符、目标闸门、手部光标。 */
     fun update(frame: GameLaneFrame) {
-        if (root == null) return
+        val laneRoot = root ?: return
+        if (frame.laneWidthM > 0f) laneWidthM = frame.laneWidthM
+        if (frame.laneX != laneX) {
+            laneX = frame.laneX
+            laneRoot.components[TransformComponent::class.java]?.setPosition(
+                Vector3(laneX, RUNWAY_JUDGE_Y_M, RUNWAY_JUDGE_Z_M),
+            )
+        }
         val playing = frame.phase == GameSession.Phase.PLAYING || frame.phase == GameSession.Phase.COUNTDOWN
         updateGrid(frame)
         updateNotes(frame, playing)
@@ -125,28 +136,34 @@ class GameRunway {
         cursorStick?.let { if (it.enabled) it.enabled = false }
     }
 
+    private fun xFor(position: Float): Float =
+        -laneWidthM / 2f + laneWidthM * position.coerceIn(0f, 1f)
+
+    private fun barWidthFor(frame: GameLaneFrame): Float {
+        val columnWidth = laneWidthM / max(frame.laneSpanSemitones, 1)
+        return min(columnWidth * 0.58f, 0.055f).coerceAtLeast(0.010f)
+    }
+
     private fun updateNotes(frame: GameLaneFrame, playing: Boolean) {
         var used = 0
         if (playing) {
-            val columnWidth = RUNWAY_WIDTH_M / max(frame.lane.spanSemitones, 1)
-            val barWidth = min(columnWidth * 0.58f, 0.055f).coerceAtLeast(0.012f)
+            val barWidth = barWidthFor(frame)
             for (note in frame.notes) {
                 val zStart = -(note.startSeconds - frame.songTime) * RUNWAY_SPEED_MPS
                 val zEnd = -(note.startSeconds + note.durationSeconds - frame.songTime) * RUNWAY_SPEED_MPS
-                // zStart > 0:这个音已经越过判定线;留 5 厘米让它滑出去再消失
                 if (zStart > 0.05f) continue
                 if (zEnd < -RUNWAY_LENGTH_M - 0.15f) continue
                 if (used >= noteBars.size) break
                 val centerZ = ((zStart + zEnd) / 2f).coerceAtMost(-0.002f)
                 val length = abs(zStart - zEnd).coerceAtLeast(NOTE_MIN_LENGTH_M)
-                val x = -RUNWAY_WIDTH_M / 2f + RUNWAY_WIDTH_M * frame.lane.positionOf(note.midi)
-                val active = note.midi == frame.activeTargetMidi
+                val active = frame.activePosition != null &&
+                    abs(note.position - frame.activePosition) < 1e-4f
                 noteMaterials[used].setBaseColor(PITCH_CLASS_COLORS[note.pitchClass])
                 noteBars[used].enabled = true
                 noteBars[used].components[TransformComponent::class.java]?.apply {
                     setPosition(
                         Vector3(
-                            x,
+                            xFor(note.position),
                             if (active) NOTE_RESTING_Y_M + 0.003f else NOTE_RESTING_Y_M,
                             centerZ,
                         ),
@@ -164,20 +181,16 @@ class GameRunway {
     private fun updateGate(frame: GameLaneFrame, playing: Boolean) {
         val gate = gateEntity ?: return
         val material = gateMaterial ?: return
-        val target = if (playing) frame.activeTargetMidi else null
-        if (target == null) {
+        val position = if (playing) frame.activePosition else null
+        if (position == null) {
             if (gate.enabled) gate.enabled = false
             return
         }
-        val columnWidth = RUNWAY_WIDTH_M / max(frame.lane.spanSemitones, 1)
-        val barWidth = min(columnWidth * 0.58f, 0.055f).coerceAtLeast(0.012f)
-        val x = -RUNWAY_WIDTH_M / 2f + RUNWAY_WIDTH_M * frame.lane.positionOf(target)
-        val pitchClass = ((target % 12) + 12) % 12
-        material.setBaseColor(PITCH_CLASS_COLORS[pitchClass])
+        material.setBaseColor(JUDGE_COLOR)
         if (!gate.enabled) gate.enabled = true
         gate.components[TransformComponent::class.java]?.apply {
-            setPosition(Vector3(x, NOTE_RESTING_Y_M + 0.004f, 0f))
-            setScaleVector(Vector3(barWidth * 1.18f, GATE_HEIGHT_M, 0.014f))
+            setPosition(Vector3(xFor(position), NOTE_RESTING_Y_M + 0.004f, 0f))
+            setScaleVector(Vector3(barWidthFor(frame) * 1.2f, GATE_HEIGHT_M, 0.014f))
         }
     }
 
@@ -185,16 +198,16 @@ class GameRunway {
         val cursor = cursorEntity ?: return
         val stick = cursorStick ?: return
         val material = cursorMaterial ?: return
-        val midi = frame.playerMidi
-        if (!playing || midi == null) {
+        val position = frame.playerPosition
+        if (!playing || position == null) {
             if (cursor.enabled) cursor.enabled = false
             if (stick.enabled) stick.enabled = false
             return
         }
-        val x = -RUNWAY_WIDTH_M / 2f + RUNWAY_WIDTH_M * frame.lane.positionOfFloat(midi)
         material.setBaseColor(cursorColor(frame.currentCents, frame.difficulty))
         if (!cursor.enabled) cursor.enabled = true
         if (!stick.enabled) stick.enabled = true
+        val x = xFor(position)
         cursor.components[TransformComponent::class.java]?.apply {
             setPosition(Vector3(x, NOTE_RESTING_Y_M + 0.004f, 0f))
             setScaleVector(Vector3(CURSOR_SIZE_M, 0.006f, CURSOR_SIZE_M))
@@ -207,15 +220,12 @@ class GameRunway {
 
     private fun updateGrid(frame: GameLaneFrame) {
         var used = 0
-        val lane = frame.lane
-        for (midi in lane.bottomMidi..lane.topMidi) {
-            if (((midi % 12) + 12) % 12 != 0) continue
+        for (position in frame.octavePositions) {
             if (used >= gridLines.size) break
-            val x = -RUNWAY_WIDTH_M / 2f + RUNWAY_WIDTH_M * lane.positionOf(midi)
             val line = gridLines[used]
             if (!line.enabled) line.enabled = true
             line.components[TransformComponent::class.java]?.setPosition(
-                Vector3(x, 0.0025f, -RUNWAY_LENGTH_M / 2f),
+                Vector3(xFor(position), 0.0025f, -RUNWAY_LENGTH_M / 2f),
             )
             used++
         }
@@ -235,21 +245,23 @@ class GameRunway {
 /**
  * 搭 3D 斜音符跑道:判定线 + 跑道面 + 两侧导轨 + 八度参考线 + 音符实体池 + 目标闸门 + 手部光标。
  *
- * 全部复用场景的单位网格/材质体系,只新建材质(材质很便宜),不新建网格。
- * 跑道挂在琴的 root 下面,抓桌挪动桌子时会一起走。
+ * 宽度按演奏区域([ThereminLayout.pitchFarM] - [ThereminLayout.pitchNearM])来,和右手横向移动的范围同宽;
+ * 中心 x 每帧由 [GameRunway.update] 按当前乐器加宽重新摆(天线在加宽时会往外移)。
+ * 全部复用场景的单位网格,只新建材质;跑道挂在琴的 root 下面,抓桌挪动桌子时会一起走。
  */
 suspend fun buildGameRunway(refs: ThereminSceneRefs): GameRunway? {
     val root: Entity = refs.root ?: return null
     val meshes: UnitMeshes = refs.unitMeshes ?: return null
 
+    val widthM = (ThereminCircuit.PITCH_FAR_M - ThereminCircuit.PITCH_NEAR_M).toFloat()
     val runway = GameRunway()
     val laneRoot = Entity()
     laneRoot.components[TransformComponent::class.java]?.apply {
-        setPosition(RUNWAY_JUDGE_POSITION)
+        setPosition(Vector3(ThereminLayout.pitchRodBaseAt(refs.stretch).x + widthM / 2f, RUNWAY_JUDGE_Y_M, RUNWAY_JUDGE_Z_M))
         setQuaternion(Quat(Vector3(1f, 0f, 0f), (RUNWAY_TILT_DEGREES * PI.toFloat()) / 180f))
     }
     root.addChild(laneRoot)
-    runway.bind(laneRoot)
+    runway.bind(laneRoot, widthM)
 
     // 跑道面:深色薄板,让音符和房间背景分得开
     part(
@@ -257,7 +269,7 @@ suspend fun buildGameRunway(refs: ThereminSceneRefs): GameRunway? {
         meshes.box,
         unlit(SURFACE_COLOR),
         Vector3(0f, -0.002f, -RUNWAY_LENGTH_M / 2f),
-        Vector3(RUNWAY_WIDTH_M, 0.004f, RUNWAY_LENGTH_M),
+        Vector3(widthM, 0.004f, RUNWAY_LENGTH_M),
     )
     // 两侧导轨 + 远端封边
     for (side in listOf(-1f, 1f)) {
@@ -265,7 +277,7 @@ suspend fun buildGameRunway(refs: ThereminSceneRefs): GameRunway? {
             laneRoot,
             meshes.box,
             unlit(RAIL_COLOR),
-            Vector3(side * RUNWAY_WIDTH_M / 2f, 0.003f, -RUNWAY_LENGTH_M / 2f),
+            Vector3(side * widthM / 2f, 0.003f, -RUNWAY_LENGTH_M / 2f),
             Vector3(0.006f, 0.008f, RUNWAY_LENGTH_M),
         )
     }
@@ -274,7 +286,7 @@ suspend fun buildGameRunway(refs: ThereminSceneRefs): GameRunway? {
         meshes.box,
         unlit(RAIL_COLOR),
         Vector3(0f, 0.003f, -RUNWAY_LENGTH_M),
-        Vector3(RUNWAY_WIDTH_M, 0.008f, 0.006f),
+        Vector3(widthM, 0.008f, 0.006f),
     )
     // 判定线:一根亮黄铜条
     part(
@@ -282,9 +294,9 @@ suspend fun buildGameRunway(refs: ThereminSceneRefs): GameRunway? {
         meshes.box,
         unlit(JUDGE_COLOR),
         Vector3(0f, 0.004f, 0.004f),
-        Vector3(RUNWAY_WIDTH_M + 0.02f, 0.006f, 0.016f),
+        Vector3(widthM + 0.02f, 0.006f, 0.016f),
     )
-    // 八度参考线(每帧按当前音域重新摆位置)
+    // 八度参考线(每帧按当前音域和演奏模式重新摆位置)
     repeat(GRID_LINES) {
         val line = part(
             laneRoot,

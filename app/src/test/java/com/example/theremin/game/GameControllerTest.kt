@@ -137,17 +137,6 @@ class GameControllerTest {
         assertFalse(controller.hud().playable)
     }
 
-    @Test
-    fun `lane snapshot carries the player pitch and upcoming notes`() {
-        val controller = ready()
-        controller.submit(GameCommand.Start)
-        run(controller, 4f, ::perfectFeed)
-        val lane = controller.laneFrame()
-        assertEquals(GameSession.Phase.PLAYING, lane.phase)
-        assertNotNull(lane.playerMidi)
-        assertTrue(lane.notes.isNotEmpty())
-    }
-
     private companion object {
         const val STEP_SECONDS = 1f / 120f
     }

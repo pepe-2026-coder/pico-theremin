@@ -10,6 +10,7 @@ import com.example.theremin.engine.Telemetry
 import com.example.theremin.game.GameCommand
 import com.example.theremin.game.GameDifficulty
 import com.example.theremin.game.GameHud
+import com.example.theremin.game.GamePlayMode
 import com.example.theremin.engine.ThereminEngine
 import com.pico.spatial.tracking.hand.HandTrackingProvider
 
@@ -75,6 +76,18 @@ object ThereminSession {
 
     /** 游戏难度;准备页改的就是它,下一局按它重建。 */
     val gameDifficulty = mutableStateOf(GameDifficulty.DEFAULT)
+
+    /**
+     * 游戏的演奏模式:真实演奏(音高按到手到天线的距离)或简单演奏(右手在跑道哪一格就是哪个音)。
+     * 准备页改的就是它,下一局按它重建。
+     */
+    val gamePlayMode = mutableStateOf(GamePlayMode.DEFAULT)
+
+    /** 简单演奏时由 GameSystem 每帧写入的"音高覆盖"(Hz);真实演奏时是 null。 */
+    var gamePitchOverrideHz: Double? = null
+
+    /** 简单演奏时把音量固定住(不用左手在音量环上方也出声);真实演奏时是 null。 */
+    var gameVolumeOverrideGain: Double? = null
 
     /**
      * 游戏面板的"调整模式":这时和自由演奏完全一样 —— 可以抓桌、捏边加宽、进设置页。

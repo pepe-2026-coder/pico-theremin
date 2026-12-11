@@ -114,9 +114,6 @@ class GameController {
     fun hud(hint: String = ""): GameHud =
         GameHud.from(session, songTitle, difficulty, playable, time, hint)
 
-    /** 音高带要的一帧快照。 */
-    fun laneFrame(): GameLaneFrame = GameLaneFrame.from(session, playerMidi, time)
-
     private fun handle(command: GameCommand) {
         when (command) {
             GameCommand.Start -> session?.start(time)

@@ -1,8 +1,10 @@
 package com.example.theremin.game
 
+import com.example.theremin.audio.NoteNames
 import com.example.theremin.audio.Song
 import com.example.theremin.audio.SongFixtures
 import com.example.theremin.audio.SongParser
+import com.example.theremin.audio.ThereminCircuit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -13,6 +15,19 @@ import org.junit.Test
 class GameSessionTest {
     private fun songOf(text: String = "# bpm: 120\nC4:1 D4:1 E4:1 F4:1 G4:1 A4:1 G4:1 E4:1"): Song =
         SongParser.parse(text, "game-test")
+
+    /** 测试用的跑道映射器:真实/简单演奏都用同一套演奏区域(和引擎默认一致)。 */
+    private fun mapperOf(session: GameSession, mode: GamePlayMode = GamePlayMode.SIMPLE): RunwayMapper {
+        val circuit = ThereminCircuit()
+        circuit.lowBeatHz = NoteNames.hzFromMidi(session.song.lowMidi + session.shift)
+        circuit.topBeatHz = NoteNames.hzFromMidi(session.song.highMidi + session.shift)
+        return RunwayMapper(
+            circuit = circuit,
+            playArea = PlayArea(rodX = 0.24f),
+            lane = session.lane,
+            mode = mode,
+        )
+    }
 
     private fun prepare(
         song: Song = songOf(),
@@ -150,10 +165,12 @@ class GameSessionTest {
         assertEquals(2f, hud.countdown, 1e-4f)
         assertEquals("小星星", hud.songTitle)
 
-        val lane = GameLaneFrame.from(session, playerMidi = 60f, now = 1f)
+        val lane = GameLaneFrame.from(session, now = 1f, mapper = mapperOf(session), playerPosition = 0.4f)
         assertEquals(GameSession.Phase.COUNTDOWN, lane.phase)
         assertTrue(lane.notes.isNotEmpty())
-        assertEquals(60f, lane.playerMidi!!, 1e-5f)
+        assertEquals(0.4f, lane.playerPosition!!, 1e-5f)
+        // 倒计时里预告第一个音
+        assertEquals(mapperOf(session).positionForMidi(session.targetMidiOf(0)), lane.activePosition!!, 1e-4f)
     }
 
     @Test
@@ -169,7 +186,17 @@ class GameSessionTest {
         assertEquals(false, hud.playable)
         assertEquals(GameDifficulty.HARD, hud.difficulty)
         assertNull(hud.currentTargetMidi)
-        val lane = GameLaneFrame.from(session = null, playerMidi = null, now = 0f)
+        val lane = GameLaneFrame.from(
+            session = null,
+            now = 0f,
+            mapper = RunwayMapper(
+                circuit = ThereminCircuit(),
+                playArea = PlayArea(rodX = 0.24f),
+                lane = LaneLayout(48, 84),
+                mode = GamePlayMode.REAL,
+            ),
+            playerPosition = null,
+        )
         assertTrue(lane.notes.isEmpty())
         assertEquals(GameSession.Phase.READY, lane.phase)
     }
@@ -181,12 +208,12 @@ class GameSessionTest {
         assertEquals(0f, session.progressAt(0f), 1e-5f)
         assertNull(session.displayTargetMidi(session.songTimeAt(0f)))
 
-        // 准备页的 hud / 音高带:没有目标音,也不该有音符在流(这是之前的 bug)
+        // 准备页的 hud / 跑道:没有目标音,也不该有音符在流(这是之前的 bug)
         val hud = GameHud.from(session, "小星星", GameDifficulty.NORMAL, playable = true, now = 0f)
         assertNull(hud.currentTargetMidi)
-        val lane = GameLaneFrame.from(session, playerMidi = null, now = 0f)
+        val lane = GameLaneFrame.from(session, now = 0f, mapper = mapperOf(session), playerPosition = null)
         assertTrue(lane.notes.isEmpty())
-        assertNull(lane.activeTargetMidi)
+        assertNull(lane.activePosition)
 
         // 开始后倒计时里预告第一个音
         session.start(0f)
