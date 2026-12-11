@@ -204,7 +204,7 @@ private const val BUILD_TAG = "Theremin"
  * 同一个音级跨八度同色,所以数八度看刻度的长短(C 最长),认音级看颜色。
  * 颜色都在中高明度上拉开色相,深色桌面上也分得清。
  */
-private val PITCH_CLASS_COLORS: List<Color4> = listOf(
+internal val PITCH_CLASS_COLORS: List<Color4> = listOf(
     Color4(0.90f, 0.32f, 0.18f, 1f), // C  朱红
     Color4(0.94f, 0.52f, 0.12f, 1f), // C# 橙
     Color4(0.92f, 0.74f, 0.14f, 1f), // D  金

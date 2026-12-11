@@ -10,7 +10,6 @@ import com.example.theremin.engine.Telemetry
 import com.example.theremin.game.GameCommand
 import com.example.theremin.game.GameDifficulty
 import com.example.theremin.game.GameHud
-import com.example.theremin.game.GameLaneFrame
 import com.example.theremin.engine.ThereminEngine
 import com.pico.spatial.tracking.hand.HandTrackingProvider
 
@@ -26,7 +25,6 @@ object ThereminSession {
     const val SCOPE_PANEL_ID = "thereminScope"
     const val PLAY_HUD_PANEL_ID = "thereminHudPlay"
     const val GAME_PANEL_ID = "thereminGamePanel"
-    const val LANE_PANEL_ID = "thereminPitchLane"
 
     var engine: ThereminEngine? = null
 
@@ -87,9 +85,11 @@ object ThereminSession {
     /** 面板发给游戏状态机的动作(开始 / 重来 / 结束 / 换难度),由 GameSystem 每帧消费。 */
     var gameCommand: GameCommand? = null
 
-    /** 游戏面板 / 音高带要的一帧快照,GameSystem 以 30fps 写入。 */
+    /** 游戏面板要的一帧快照,GameSystem 以 30fps 写入。 */
     val gameHud = mutableStateOf<GameHud?>(null)
-    val gameLane = mutableStateOf<GameLaneFrame?>(null)
+
+    /** 场景里的 3D 斜音符跑道:PlayStage 搭好后放这里,GameSystem 每帧更新。 */
+    var gameRunway: GameRunway? = null
 
     /** 场景里的目标环和手→目标连线:PlayStage 搭好后放这里,GameSystem 每帧更新。 */
     var gameMarkers: GameMarkers? = null

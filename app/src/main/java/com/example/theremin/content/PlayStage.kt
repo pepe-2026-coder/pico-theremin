@@ -14,7 +14,6 @@ import com.example.theremin.audio.SongLibrary
 import com.example.theremin.engine.ThereminLayout
 import com.example.theremin.game.GameCommand
 import com.example.theremin.game.GameHud
-import com.example.theremin.game.GameLaneFrame
 import com.example.theremin.game.GameSession
 import com.pico.spatial.core.ecs.TransformComponent
 import com.pico.spatial.core.math.Quat
@@ -110,7 +109,6 @@ fun PlayStage() {
     val density = LocalDensity.current
     val hudSize = with(density) { IntSize(PLAY_HUD_WIDTH_DP.dp.roundToPx(), PLAY_HUD_HEIGHT_DP.dp.roundToPx()) }
     val scopeSize = with(density) { IntSize(SCOPE_WIDTH_DP.dp.roundToPx(), SCOPE_HEIGHT_DP.dp.roundToPx()) }
-    val laneSize = with(density) { IntSize(LANE_WIDTH_DP.dp.roundToPx(), LANE_HEIGHT_DP.dp.roundToPx()) }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -133,9 +131,9 @@ fun PlayStage() {
             ThereminSession.gameMode.value = false
             ThereminSession.gameAdjusting.value = false
             ThereminSession.gameMarkers = null
+            ThereminSession.gameRunway = null
             ThereminSession.gameCommand = null
             ThereminSession.gameHud.value = null
-            ThereminSession.gameLane.value = null
         }
     }
 
@@ -156,12 +154,6 @@ fun PlayStage() {
                             onDifficulty = { ThereminSession.gameCommand = GameCommand.SetDifficulty(it) },
                             onAdjustStart = { ThereminSession.gameAdjusting.value = true },
                             onAdjustDone = { ThereminSession.gameAdjusting.value = false },
-                        )
-                    }
-                    AttachmentPanel(ThereminSession.LANE_PANEL_ID, size = laneSize) {
-                        PitchLaneBoard(
-                            frame = ThereminSession.gameLane.value ?: GameLaneFrame.from(null, null, 0f),
-                            adjusting = ThereminSession.gameAdjusting.value,
                         )
                     }
                 } else {
@@ -185,11 +177,6 @@ fun PlayStage() {
                         ThereminSession.GAME_PANEL_ID,
                         GAME_PANEL_POSITION,
                         yawFacingUser(GAME_PANEL_POSITION, PLAY_USER_DISTANCE_M),
-                    ),
-                    PanelAttachment(
-                        ThereminSession.LANE_PANEL_ID,
-                        LANE_POSITION,
-                        yawFacingUser(LANE_POSITION, LANE_USER_DISTANCE_M),
                     ),
                 )
             } else {
@@ -215,6 +202,8 @@ fun PlayStage() {
                 panels = panels,
             )
             if (gameMode) {
+                // 游戏模式:3D 斜音符跑道 + 手里那把琴旁的目标环/引导线
+                ThereminSession.gameRunway = buildGameRunway(refs)
                 ThereminSession.gameMarkers = buildGameMarkers(refs)
             }
             refs.root?.components[TransformComponent::class.java]?.apply {

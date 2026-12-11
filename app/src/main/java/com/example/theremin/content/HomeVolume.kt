@@ -129,8 +129,8 @@ fun HomeVolume() {
             ThereminSession.gameMode.value = false
             ThereminSession.gameCommand = null
             ThereminSession.gameHud.value = null
-            ThereminSession.gameLane.value = null
             ThereminSession.gameMarkers = null
+            ThereminSession.gameRunway = null
             refs.root?.destroy()
             refs.root = null
         }

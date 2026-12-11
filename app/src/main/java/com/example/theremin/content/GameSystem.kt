@@ -81,6 +81,10 @@ class GameSystem : System() {
         }
 
         controller.tick(context.deltaTime, playerMidi(engine))
+
+        // 3D 斜音符跑道每帧更新(音符位置要跟手一样顺,不能等 30fps 的面板刷新)
+        ThereminSession.gameRunway?.update(controller.laneFrame())
+
         if (controller.exitRequested) {
             controller.reset()
             ThereminSession.stopRequested.value = true
@@ -115,10 +119,8 @@ class GameSystem : System() {
     private fun publish(engine: ThereminEngine) {
         nextPublishAt = time + PUBLISH_INTERVAL_S
         val hud = controller.hud(hint(engine))
-        val lane = controller.laneFrame()
         mainHandler.post {
             ThereminSession.gameHud.value = hud
-            ThereminSession.gameLane.value = lane
         }
     }
 
@@ -136,10 +138,10 @@ class GameSystem : System() {
         running = false
         controller.reset()
         ThereminSession.gameMarkers?.hide()
+        ThereminSession.gameRunway?.hide()
         ThereminSession.gameCommand = null
         mainHandler.post {
             ThereminSession.gameHud.value = null
-            ThereminSession.gameLane.value = null
         }
         Log.i(TAG, "game stopped")
     }

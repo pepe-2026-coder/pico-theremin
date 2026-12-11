@@ -95,6 +95,8 @@ data class GameLaneFrame(
     /** 现在正在判定的音的目标音高;间歇里是 null。 */
     val activeTargetMidi: Int?,
     val currentCents: Float?,
+    /** 当前难度(跑道光标按它的容差变色)。 */
+    val difficulty: GameDifficulty = GameDifficulty.DEFAULT,
 ) {
     companion object {
         /** 判定线往远处显示几秒的音符。 */
@@ -130,6 +132,7 @@ data class GameLaneFrame(
                 playerMidi = playerMidi,
                 activeTargetMidi = session.displayTargetMidi(songTime),
                 currentCents = session.currentCents,
+                difficulty = session.difficulty,
             )
         }
     }
