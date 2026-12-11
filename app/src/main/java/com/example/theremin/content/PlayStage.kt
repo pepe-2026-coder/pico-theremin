@@ -33,20 +33,30 @@ private val DEFAULT_PLAY_POSE =
     TablePose(0f, DEFAULT_TABLE_HEIGHT, -DEFAULT_TABLE_DISTANCE, 0f)
 
 /**
- * 共享空间的控制面板。高度按"控件 56dp 高、相邻控件间隔 16dp"排完之后还留一点余量。
- * 面板中心仍在桌面中心上方 0.5 米(见 HomeVolume),所以底边比原来低 7 厘米,
- * 仍在机箱顶面(桌面以上 10 厘米)之上,不会被机箱挡住。
+ * 共享空间的控制台:内容仍按 600×480dp 排版(内边距 28 / 24 / 20,主按钮 76dp,次按钮 56dp),
+ * 但真机在 1.75 米外看这个尺寸太小,所以外框和整块内容一起放大 [HUD_UI_SCALE] 倍。
+ * 放大是靠 [com.example.theremin.content.ScaledDensity] 改面板内的 density 实现的,不是简单拉伸:
+ * 字和控件会重新按 1.7 倍像素渲染,不会糊。
+ *
+ * 为什么是 1.7 倍而不是 2 倍:共享窗口的内容区只有约 1500×1750dp,窗口上沿会把附件面板裁掉,
+ * 面板上沿不能高过窗口中心 0.70 米(详见 HomeVolume 的 HUD_POSITION)。2 倍时面板高 960dp(0.77 米),
+ * 只能压到乐器天线的高度才能塞进窗口;1.7 倍(816dp,约 0.65 米)还能稳稳坐在乐器上方,
+ * 面板中心在桌面中心上方 0.68 米、底边离桌面约 0.35 米,不挡黄铜天线。
  */
-internal const val HUD_WIDTH_DP = 560
+internal const val HUD_WIDTH_DP = 1020
 
 /** 演奏时人离桌面中心约 0.55 米,和摆放的默认距离一致。 */
 private const val PLAY_USER_DISTANCE_M = 0.55f
 
 /**
- * 控制台的高度:六行读数 + 曲目 + 音域 + 两个滑块 + 两个开关,算下来约 720dp。
- * 少给 80dp 时最后一行(演示/静音)会被裁掉,所以留一点余量。
+ * 控制台显示尺寸:排版 600×480 的 1.7 倍,即 1020×816dp。
+ * 按 SDK 的 dp→米换算(1dp ≈ 0.8mm),真机上约 0.82m × 0.65m;
+ * 原来的 600×480 只有 0.48m × 0.38m,1.75 米外看确实太小。
  */
-internal const val HUD_HEIGHT_DP = 440
+internal const val HUD_HEIGHT_DP = 816
+
+/** 共享面板的整体放大倍数;改它的时候 [HUD_WIDTH_DP] / [HUD_HEIGHT_DP] 也要跟着乘。 */
+internal const val HUD_UI_SCALE = 1.7f
 
 
 /**

@@ -66,6 +66,12 @@ object ThereminSession {
     /** 演奏面板点了"结束演奏":由共享空间窗口负责先恢复窗口,再关闭 Stage。 */
     val stopRequested = mutableStateOf(false)
 
+    /**
+     * 右手音高连线上是否画音高标尺(每个标准音一道刻度)。
+     * 演奏面板设置页里的开关,默认开:演奏时一眼能看到手停在哪个音上。
+     */
+    val pitchRuler = mutableStateOf(true)
+
     val trackingStatus = mutableStateOf("未启动")
     val handSource = mutableStateOf("无")
     val telemetry = mutableStateOf<Telemetry?>(null)

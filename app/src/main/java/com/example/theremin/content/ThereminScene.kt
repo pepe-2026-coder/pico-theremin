@@ -1,6 +1,7 @@
 package com.example.theremin.content
 
 import android.util.Log
+import com.example.theremin.audio.PitchRuler
 import com.example.theremin.engine.ThereminLayout
 import com.example.theremin.engine.Vec3
 import com.pico.spatial.core.container.SpatialViewContent
@@ -36,6 +37,9 @@ class ThereminSceneRefs {
     var pitchLine: Entity? = null
     var volumeLine: Entity? = null
 
+    /** 右手音高连线上的音高标尺(标准音的刻度)。 */
+    val ruler = PitchRulerVisual()
+
     // 上一次写入的值,用来跳过没有变化的小数帧,避免每帧分配和同步
     var rightMarkerAt: Vec3? = null
     var leftMarkerAt: Vec3? = null
@@ -69,6 +73,64 @@ class ThereminSceneRefs {
 private val AMBER = Color4(1.0f, 0.62f, 0.16f, 1f)
 private val CYAN = Color4(0.20f, 0.80f, 1.0f, 1f)
 private const val BUILD_TAG = "Theremin"
+
+/** 音高标尺的两种刻度(米):普通标准音一道短横,每个 C(八度)一道长横。 */
+private val RULER_MINOR_TICK = Vector3(0.0075f, 0.0013f, 0.0013f)
+private val RULER_MAJOR_TICK = Vector3(0.016f, 0.0018f, 0.0018f)
+
+/**
+ * 右手音高连线上的音高标尺。
+ *
+ * 结构是"一根尺子 + 一排刻度":尺子的原点在天线上离手最近的点,局部 +Y 指向手,
+ * 刻度都是它的子节点,只沿局部 +Y 摆位置。所以手移动时每帧只改尺子一个 Transform;
+ * 刻度之间的疏密、长短只在音域或线性度变了的时候重写。
+ */
+class PitchRulerVisual {
+    var root: Entity? = null
+
+    /** 刻度实体池,固定 [PitchRuler.MAX_MARKS] 根;超出的(更低的)音不画,实体保持隐藏。 */
+    var ticks: List<Entity> = emptyList()
+
+    /** 当前音域 / 线性度对应的刻度,按离天线的距离由近到远。 */
+    var marks: List<PitchRuler.Mark> = emptyList()
+    var marksKey: Long = Long.MIN_VALUE
+
+    /** 已经亮起来的刻度数量:[PitchRuler.Mark] 里前 [visible] 根落在连线上。 */
+    var visible: Int = 0
+
+    /** 上一次写进 Transform 的连线状态;手没动就不重写。 */
+    var lineKey: Long = Long.MIN_VALUE
+
+    /** 换了一套刻度:重排每根刻度的位置和长短,并先把它们全部藏起来。 */
+    fun applyMarks(marks: List<PitchRuler.Mark>) {
+        this.marks = marks
+        visible = 0
+        ticks.forEachIndexed { index, tick ->
+            val mark = marks.getOrNull(index)
+            if (tick.enabled) tick.enabled = false
+            if (mark == null) return@forEachIndexed
+            tick.components[TransformComponent::class.java]?.apply {
+                setPosition(Vector3(0f, mark.distanceM, 0f))
+                setScaleVector(if (mark.octaveMark) RULER_MAJOR_TICK else RULER_MINOR_TICK)
+            }
+        }
+    }
+
+    /** 只显示离天线不超过 [lengthM] 的刻度,也就是落在连线上的那一段。 */
+    fun showUpTo(lengthM: Float) {
+        var target = 0
+        while (target < marks.size && marks[target].distanceM <= lengthM) target++
+        target = target.coerceAtMost(ticks.size)
+        if (target > visible) {
+            for (i in visible until target) ticks[i].enabled = true
+        } else if (target < visible) {
+            for (i in target until visible) ticks[i].enabled = false
+        }
+        visible = target
+    }
+
+    fun hide() = showUpTo(0f)
+}
 
 /** 圆环单位网格的管径占比:外半径 1、内半径 0.8,即管半径 0.1。 */
 private const val UNIT_TORUS_INNER = 0.8f
@@ -559,6 +621,25 @@ private class RigBuilder(private val root: Entity, private val meshes: UnitMeshe
         val lineScale = Vector3(layout.LINE_RADIUS, 1f, layout.LINE_RADIUS)
         refs.pitchLine = part(meshes.cylinder, m.rightTint, Vector3.ZERO, lineScale, visible = false)
         refs.volumeLine = part(meshes.cylinder, m.leftTint, Vector3.ZERO, lineScale, visible = false)
+
+        // 音高标尺:一根"尺子"父节点 + 一排刻度。父节点每帧对准"天线最近点 → 手"的连线,
+        // 刻度只沿局部 +Y 摆位置,所以每帧只动父节点一个 Transform。
+        // 刻度按音域预建到上限,换音域时只改位置和长短,不再新建实体(真机上新建实体不便宜)。
+        val rulerRoot = Entity()
+        root.addChild(rulerRoot)
+        refs.ruler.root = rulerRoot
+        val ticks = ArrayList<Entity>(PitchRuler.MAX_MARKS)
+        repeat(PitchRuler.MAX_MARKS) {
+            ticks += part(
+                meshes.box,
+                m.rightTint,
+                Vector3.ZERO,
+                RULER_MINOR_TICK,
+                parent = rulerRoot,
+                visible = false,
+            )
+        }
+        refs.ruler.ticks = ticks
     }
 }
 

@@ -133,6 +133,10 @@ class ThereminEngine(context: Context) {
             volumeGain = circuit.volumeGain(volume),
             pitchDistanceM = pitchDistanceM,
             volumeDistanceM = volumeDistanceM,
+            pitchHandPresent = rightHand != null,
+            volumeHandPresent = leftHand != null,
+            pitchInRange = rightHand != null && pitch <= circuit.pitchFarM,
+            volumeInRange = leftHand != null && volume <= circuit.volumeFarM,
         )
     }
 }
@@ -147,4 +151,12 @@ data class Telemetry(
     val volumeGain: Double,
     val pitchDistanceM: Float,
     val volumeDistanceM: Float,
+    /** 右手是否在场。手不在时距离是感应范围的上限,面板不该把它当成一次真实读数。 */
+    val pitchHandPresent: Boolean = false,
+    /** 左手是否在场。 */
+    val volumeHandPresent: Boolean = false,
+    /** 右手是否在音高天线的感应范围内(决定此刻是否真的在发声)。 */
+    val pitchInRange: Boolean = false,
+    /** 左手是否在音量天线的感应范围内。 */
+    val volumeInRange: Boolean = false,
 )

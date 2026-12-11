@@ -4,10 +4,11 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import com.example.theremin.audio.InstrumentSamples
+import com.example.theremin.audio.NoteNames
+import com.example.theremin.audio.PitchRuler
 import com.example.theremin.audio.SongLibrary
 import com.example.theremin.audio.SongPerformance
 import com.example.theremin.audio.Timbre
-import com.example.theremin.audio.NoteNames
 import com.example.theremin.audio.ThereminCircuit
 import com.example.theremin.engine.AntennaGeometry
 import com.example.theremin.engine.HandModel
@@ -332,6 +333,68 @@ class ThereminSystem : System() {
         refs.leftMarkerAt = placeMarker(refs.leftMarker, volumePoint, refs.leftMarkerAt)
         refs.pitchLineKey = placeLine(refs.pitchLine, pitchPoint, engine.pitchContact, refs.pitchLineKey)
         refs.volumeLineKey = placeLine(refs.volumeLine, volumePoint, engine.volumeContact, refs.volumeLineKey)
+        updatePitchRuler(refs, engine, showHands)
+    }
+
+    /**
+     * 音高标尺:把当前音域里每个标准音的位置画成刻度,贴在"天线最近点 → 手"那根连线上。
+     *
+     * 音高只由手到天线的距离决定,所以每个标准音在这根线上有确定的位置 ——
+     * 刻度只画到手上为止,于是手停在哪一格、就是哪个音;更低的音在手的另一侧,不画。
+     * 关掉开关或者手不在场时整排刻度一起收起来。
+     */
+    private fun updatePitchRuler(refs: ThereminSceneRefs, engine: ThereminEngine, showHands: Boolean) {
+        val ruler = refs.ruler
+        val hand = if (showHands) engine.pitchHandPoint else null
+        val inRange = hand != null &&
+            AntennaGeometry.distance(hand, ThereminLayout.cabinetCenter) < ThereminLayout.HAND_VISIBLE_RANGE_M
+        if (!ThereminSession.pitchRuler.value || !inRange) {
+            if (ruler.visible > 0) ruler.hide()
+            ruler.lineKey = Long.MIN_VALUE
+            return
+        }
+
+        val contact = engine.pitchContact
+        val point = hand!!
+        val dx = point.x - contact.x
+        val dy = point.y - contact.y
+        val dz = point.z - contact.z
+        val length = sqrt(dx * dx + dy * dy + dz * dz)
+        if (length < MIN_RULER_LENGTH_M) {
+            if (ruler.visible > 0) ruler.hide()
+            return
+        }
+
+        // 音域或线性度变了才重算刻度:位置要重新反解,刻度的长短也可能变
+        val key = rulerKey(engine.circuit)
+        if (key != ruler.marksKey) {
+            ruler.marksKey = key
+            ruler.applyMarks(
+                PitchRuler.marks(
+                    engine.circuit,
+                    ThereminSession.lowMidi.value,
+                    ThereminSession.highMidi.value,
+                ),
+            )
+        }
+
+        // 尺子原点在天线最近点,局部 +Y 指向手;方向没变就不重写 Transform
+        val lineKey = keyOf(point, contact)
+        if (lineKey != ruler.lineKey) {
+            ruler.lineKey = lineKey
+            ruler.root?.components[TransformComponent::class.java]?.apply {
+                setPosition(Vector3(contact.x, contact.y, contact.z))
+                setQuaternion(lineQuaternion(dx, dy, dz, length))
+            }
+        }
+        ruler.showUpTo(length)
+    }
+
+    /** 刻度只跟音域和线性度有关;它们没变就不用重新反解距离。 */
+    private fun rulerKey(circuit: ThereminCircuit): Long {
+        var hash = (ThereminSession.lowMidi.value * 1000L + ThereminSession.highMidi.value)
+        hash = hash * 31 + (circuit.softeningM * 1000.0).toLong()
+        return hash
     }
 
     /** 把手标记放到"手上离天线最近的点";手不在场或离得太远时隐藏。返回新的缓存位置。 */
@@ -377,19 +440,23 @@ class ThereminSystem : System() {
             Vector3((hand.x + contact.x) / 2f, (hand.y + contact.y) / 2f, (hand.z + contact.z) / 2f)
         )
         transform.setScaleVector(Vector3(ThereminLayout.LINE_RADIUS, length, ThereminLayout.LINE_RADIUS))
+        transform.setQuaternion(lineQuaternion(dx, dy, dz, length))
+        return key
+    }
 
-        // 圆柱默认沿 +Y,把它转到连线方向:旋转轴 = Y × 方向,角度 = 两者夹角
+    /**
+     * 把默认沿 +Y 的单位圆柱转到"从天线指向手"的方向:
+     * 旋转轴 = Y × 方向,角度 = 两者夹角。音高标尺的尺子用的是同一个朝向。
+     */
+    private fun lineQuaternion(dx: Float, dy: Float, dz: Float, length: Float): Quat {
         val ux = dx / length
         val uz = dz / length
         val dot = (dy / length).coerceIn(-1f, 1f)
-        transform.setQuaternion(
-            when {
-                dot > 0.99999f -> Quat()
-                dot < -0.99999f -> Quat(Vector3(1f, 0f, 0f), PI.toFloat())
-                else -> Quat(Vector3(uz, 0f, -ux), acos(dot))
-            }
-        )
-        return key
+        return when {
+            dot > 0.99999f -> Quat()
+            dot < -0.99999f -> Quat(Vector3(1f, 0f, 0f), PI.toFloat())
+            else -> Quat(Vector3(uz, 0f, -ux), acos(dot))
+        }
     }
 
     private fun keyOf(hand: Vec3, contact: Vec3): Long {
@@ -455,6 +522,9 @@ class ThereminSystem : System() {
         const val TELEMETRY_INTERVAL_S = 0.1f
         const val LOG_INTERVAL_S = 0.5f
         const val MOVE_EPSILON_M = 0.0005f
+
+        /** 连线短到几乎没有时不画音高标尺(会退化成一根竖线)。 */
+        const val MIN_RULER_LENGTH_M = 0.002f
 
         const val GRAB_REACH_X_M = 0.60f
         const val GRAB_REACH_Z_M = 0.60f

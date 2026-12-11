@@ -32,19 +32,32 @@ private const val TAG = "Theremin"
 private const val HAND_TRACKING_PERMISSION = "com.picovr.permission.HAND_TRACKING"
 private const val HAND_TRACKING_REQUEST_CODE = 4101
 
-/** 共享空间窗口里,桌面中心在窗口里的高度(米),以及立柱长度。窗口放不下一整张落地桌,只放一截短桌。 */
-private const val SHARED_TABLE_Y = -0.25f
-private const val SHARED_COLUMN_LENGTH = 0.25f
+/**
+ * 共享空间窗口里,桌面中心在窗口里的高度(米),以及立柱长度。
+ * 窗口放不下一整张落地桌,只放一截短桌;桌面往下放了 12 厘米,好让面板往上还有地方(见 [HUD_POSITION])。
+ */
+private const val SHARED_TABLE_Y = -0.37f
+
+/**
+ * 桌面到地面的立柱长度。比演奏时的 0.25 米短一点:窗口的下沿会裁掉场景,
+ * 立柱太长时底座正好落在窗口外面(真机上底座会整块消失)。
+ */
+private const val SHARED_COLUMN_LENGTH = 0.22f
 
 /** 共享空间里用户离窗口多远(米):体积窗口默认在正前方约 1.75 米处。 */
 private const val SHARED_USER_DISTANCE_M = 1.75f
 
 
 /**
- * 面板挂在乐器正上方居中。位置是相对桌面中心的(米);朝向按"用户在两米外"算,
+ * 面板挂在乐器正上方居中。位置是相对桌面中心的(米);朝向按"用户在 1.75 米外"算,
  * 居中的一块其实不用转,留着这个函数是为了以后挪位置时自动跟着转。
+ *
+ * 0.68 米不是随便挑的:共享窗口的内容区约 1500×1750dp,窗口的上下沿会把附件面板裁掉
+ * (在窗口坐标系里,中心往上 0.70 米就是硬边界)。面板高 816dp(约 0.65 米),
+ * 中心放在 0.68 米时上沿在窗口中心上方 0.64 米,离窗口上沿还有 6 厘米;
+ * 再往上就会像原来 2 倍大小那样被窗口切掉标题。
  */
-private val HUD_POSITION = Vector3(0f, 0.66f, 0.06f)
+private val HUD_POSITION = Vector3(0f, 0.68f, 0.06f)
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
