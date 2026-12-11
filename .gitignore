@@ -41,3 +41,7 @@ google-services.json
 
 # Kotlin Gradle plugin session files
 .kotlin/
+
+# Python 工具生成的缓存
+__pycache__/
+*.pyc
