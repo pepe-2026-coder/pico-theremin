@@ -56,9 +56,7 @@ class GameController {
 
     /** 现在该对的音(目标音高);没有一局、或者已结束时是 null。 */
     val currentTargetMidi: Int?
-        get() = session?.let { active ->
-            active.activeTargetMidi ?: active.soundingTargetMidi(active.songTimeAt(time))
-        }
+        get() = session?.let { it.displayTargetMidi(it.songTimeAt(time)) }
 
     /**
      * 同步曲目 / 音域:曲目或音域变了才重建一局。
@@ -74,6 +72,13 @@ class GameController {
         if (sameSong && sameRange && session != null) return
         if (phase == GameSession.Phase.COUNTDOWN || phase == GameSession.Phase.PLAYING) return
         rebuild()
+    }
+
+    /** 换难度:还没开始(准备页 / 结算页)时直接重建这一局。 */
+    fun setDifficulty(difficulty: GameDifficulty) {
+        if (this.difficulty == difficulty) return
+        this.difficulty = difficulty
+        if (phase == GameSession.Phase.READY || phase == GameSession.Phase.FINISHED) rebuild()
     }
 
     /** 面板提交一个动作;同一帧里后一个覆盖前一个。 */
@@ -117,11 +122,7 @@ class GameController {
             GameCommand.Start -> session?.start(time)
             GameCommand.Restart -> session?.restart(time)
             GameCommand.Exit -> exitRequested = true
-            is GameCommand.SetDifficulty -> {
-                if (command.difficulty == difficulty) return
-                difficulty = command.difficulty
-                if (phase == GameSession.Phase.READY || phase == GameSession.Phase.FINISHED) rebuild()
-            }
+            is GameCommand.SetDifficulty -> setDifficulty(command.difficulty)
         }
     }
 

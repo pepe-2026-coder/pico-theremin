@@ -102,6 +102,9 @@ class GameSession private constructor(
     private var closedUpTo = 0
 
     private var tally: PitchJudge.NoteSamples? = null
+
+    /** 这一局有没有真正开始过(倒计时/演奏);准备页时是 false,别把 now 当成曲子时间。 */
+    private var started = false
     private var playingStart = 0f
     private var totalAbsCents = 0.0
     private var totalValidFrames = 0
@@ -111,6 +114,7 @@ class GameSession private constructor(
      */
     fun start(now: Float) {
         if (phase != Phase.READY) return
+        started = true
         playingStart = now + COUNTDOWN_SECONDS
         countdownRemaining = COUNTDOWN_SECONDS
         phase = Phase.COUNTDOWN
@@ -157,12 +161,26 @@ class GameSession private constructor(
         if (songTime >= song.totalSeconds + TAIL_SECONDS) finish()
     }
 
-    /** 从一局的开始时刻算起,曲子已经走到第几秒;倒计时里是负数。 */
-    fun songTimeAt(now: Float): Float = now - playingStart
+    /**
+     * 从一局的开始时刻算起,曲子已经走到第几秒;倒计时里是负数。
+     * 还没开始(准备页)时返回负无穷 —— 别把"面板已经开了一会儿"当成曲子正在播放。
+     */
+    fun songTimeAt(now: Float): Float =
+        if (started) now - playingStart else Float.NEGATIVE_INFINITY
 
     /** 曲子进度 0..1,用来画进度条。 */
     fun progressAt(now: Float): Float =
-        (songTimeAt(now) / song.totalSeconds).coerceIn(0f, 1f)
+        if (!started) 0f else (songTimeAt(now) / song.totalSeconds).coerceIn(0f, 1f)
+
+    /**
+     * 面板 / 目标环"现在该对的音":
+     * 准备页和结算页是 null,倒计时里预告第一个音,演奏中跟正在判定的音(间歇里跟正在响的音)。
+     */
+    fun displayTargetMidi(songTime: Float): Int? = when (phase) {
+        Phase.READY, Phase.FINISHED -> null
+        Phase.COUNTDOWN -> targets.firstOrNull()
+        Phase.PLAYING -> activeTargetMidi ?: soundingTargetMidi(songTime)
+    }
 
     /** 第 [index] 个音实际要弹的音高(谱面 + 移调)。 */
     fun targetMidiOf(index: Int): Int = targets[index.coerceIn(0, targets.size - 1)]
@@ -223,6 +241,7 @@ class GameSession private constructor(
         currentCents = null
         summary = null
         countdownRemaining = 0f
+        started = false
         phase = Phase.READY
         start(now)
     }

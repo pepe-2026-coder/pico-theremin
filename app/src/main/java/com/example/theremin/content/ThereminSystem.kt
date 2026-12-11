@@ -133,9 +133,11 @@ class ThereminSystem : System() {
         val provider = ThereminSession.handTrackingProvider
         val data = if (provider != null && provider.state == DataProvider.State.STARTED) provider.latestData else null
 
-        // 乐器加宽只发生在演奏的那台琴上(共享空间那台按保存的宽度建好就不再动)
+        // 乐器加宽只发生在演奏的那台琴上(共享空间那台按保存的宽度建好就不再动)。
+        // 游戏模式里不抓桌、不捏边加宽:桌子在游戏中途被挪动或拉宽会打乱目标环和手感。
+        val gameMode = ThereminSession.gameMode.value
         engine.stretch = refs.stretch
-        val stretchingNow = if (play) updateStretch(refs, data) else endStretch(refs)
+        val stretchingNow = if (play && !gameMode) updateStretch(refs, data) else endStretch(refs)
 
         val real = data?.let { realHands(root, it) }
         val hands = when {
@@ -149,7 +151,7 @@ class ThereminSystem : System() {
         engine.setSounding(hands != null)
         pushScope(engine)
 
-        if (play && data != null && !stretchingNow) updateGrab(refs, data)
+        if (play && data != null && !gameMode && !stretchingNow) updateGrab(refs, data)
         // 共享空间里演示只出声:虚拟手的标记和测距线不放,免得挡面板
         updateVisuals(refs, engine, showHands = play)
 

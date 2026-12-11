@@ -143,6 +143,7 @@ private fun MainPage(onSettings: () -> Unit) {
                     if (stageOpen) {
                         requestStop(navigator, scope)
                     } else {
+                        ThereminSession.gameMode.value = false
                         val result = navigator.openStage(ThereminSession.PLAY_STAGE_ID, StageStyle.Mixed)
                         Log.i("Theremin", "openStage=$result")
                     }
@@ -186,11 +187,17 @@ private fun MainPage(onSettings: () -> Unit) {
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // 游戏模式还没做:保留同样大小的卡片形状,但文字压暗,一眼能看出是"未开放"。
-            // 用卡片而不是停用的按钮,是因为停用态会把背景一起压没,左边看起来像缺了一块。
+            // 游戏模式:进同一个 Stage,但挂音高带 + 游戏面板,而不是示波器 + 演奏面板
             ClickableSurface(
-                onClick = {},
-                enabled = false,
+                onClick = {
+                    scope.launch {
+                        if (stageOpen) return@launch
+                        ThereminSession.gameMode.value = true
+                        val result = navigator.openStage(ThereminSession.PLAY_STAGE_ID, StageStyle.Mixed)
+                        Log.i("Theremin", "openStage(game)=$result")
+                    }
+                },
+                enabled = !stageOpen,
                 modifier = Modifier.weight(1f).height(SECONDARY_HEIGHT),
             ) {
                 Row(
@@ -200,14 +207,14 @@ private fun MainPage(onSettings: () -> Unit) {
                     Text(
                         text = "游戏模式",
                         style = PicoTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = ConsoleColor.dim,
+                        color = if (stageOpen) ConsoleColor.dim else ConsoleColor.ivory,
                         maxLines = 1,
                     )
                     Spacer(Modifier.weight(1f))
                     Text(
-                        text = "即将开放",
+                        text = "跟着音高线演奏",
                         style = PicoTheme.typography.labelSmall.copy(letterSpacing = 0.4.sp),
-                        color = ConsoleColor.brass.copy(alpha = 0.8f),
+                        color = ConsoleColor.brass.copy(alpha = if (stageOpen) 0.4f else 0.8f),
                         maxLines = 1,
                     )
                 }

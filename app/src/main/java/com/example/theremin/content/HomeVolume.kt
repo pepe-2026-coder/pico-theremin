@@ -116,14 +116,21 @@ fun HomeVolume() {
         // 共享空间里条件不满足,start() 会返回 PENDING;进入 Full Space 后数据自动开始提供
         provider.start()
         registerSystem<ThereminSystem>()
+        registerSystem<GameSystem>()
         onDispose {
             Log.i(TAG, "HomeVolume disposed")
+            unregisterSystem<GameSystem>()
             unregisterSystem<ThereminSystem>()
             provider.stop()
             engine.release()
             ThereminSession.engine = null
             ThereminSession.refs = null
             ThereminSession.handTrackingProvider = null
+            ThereminSession.gameMode.value = false
+            ThereminSession.gameCommand = null
+            ThereminSession.gameHud.value = null
+            ThereminSession.gameLane.value = null
+            ThereminSession.gameMarkers = null
             refs.root?.destroy()
             refs.root = null
         }

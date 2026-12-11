@@ -10,7 +10,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.theremin.audio.SongLibrary
 import com.example.theremin.engine.ThereminLayout
+import com.example.theremin.game.GameCommand
+import com.example.theremin.game.GameHud
+import com.example.theremin.game.GameLaneFrame
+import com.example.theremin.game.GameSession
 import com.pico.spatial.core.ecs.TransformComponent
 import com.pico.spatial.core.math.Quat
 import com.pico.spatial.core.math.Vector3
@@ -79,6 +84,19 @@ private const val SCOPE_HEIGHT_DP = 400
 private val SCOPE_POSITION = Vector3(0.18f, 0.62f, -0.60f)
 
 /**
+ * 游戏模式的音高带大屏:排版 1200×460dp(真机约 0.96m × 0.37m),
+ * 挂在乐器上方、正对用户;判定线在屏幕下沿,正好对着琴和右手的位置。
+ * 位置和尺寸先按演奏面板推,真机不合适直接改这几个常量。
+ */
+private const val LANE_WIDTH_DP = 1000
+private const val LANE_HEIGHT_DP = 400
+private val LANE_POSITION = Vector3(0.30f, 0.78f, -0.62f)
+private const val LANE_USER_DISTANCE_M = 1.2f
+
+/** 游戏面板和演奏面板同尺寸同位置:左斜前,不挡音高带。 */
+private val GAME_PANEL_POSITION = PLAY_HUD_POSITION
+
+/**
  * 演奏用的 Stage(Full Space)。
  *
  * Stage 的坐标原点是打开那一刻用户脚下所在的位置,−Z 是用户当时的正前方。
@@ -92,6 +110,7 @@ fun PlayStage() {
     val density = LocalDensity.current
     val hudSize = with(density) { IntSize(PLAY_HUD_WIDTH_DP.dp.roundToPx(), PLAY_HUD_HEIGHT_DP.dp.roundToPx()) }
     val scopeSize = with(density) { IntSize(SCOPE_WIDTH_DP.dp.roundToPx(), SCOPE_HEIGHT_DP.dp.roundToPx()) }
+    val laneSize = with(density) { IntSize(LANE_WIDTH_DP.dp.roundToPx(), LANE_HEIGHT_DP.dp.roundToPx()) }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -110,6 +129,12 @@ fun PlayStage() {
             ThereminSession.playRefs?.let { PlayPlacement.saveStretch(it.stretch) }
             ThereminSession.playRefs?.root?.destroy()
             ThereminSession.playRefs = null
+            // 离开 Stage:游戏模式、快照和标记一起清掉,下次进控制台重新选
+            ThereminSession.gameMode.value = false
+            ThereminSession.gameMarkers = null
+            ThereminSession.gameCommand = null
+            ThereminSession.gameHud.value = null
+            ThereminSession.gameLane.value = null
         }
     }
 
@@ -119,11 +144,26 @@ fun PlayStage() {
             // Stage 的内容在应用启动时就会被组合出来,但这时候还没挂到演奏场景里,
             // 面板会飘在共享空间的原点。所以只在 Stage 真正打开之后才声明它们。
             if (ThereminSession.stageOpen.value) {
-                AttachmentPanel(ThereminSession.PLAY_HUD_PANEL_ID, size = hudSize) {
-                    PlayHudPanel()
-                }
-                AttachmentPanel(ThereminSession.SCOPE_PANEL_ID, size = scopeSize) {
-                    ScopePanel()
+                if (ThereminSession.gameMode.value) {
+                    AttachmentPanel(ThereminSession.GAME_PANEL_ID, size = hudSize) {
+                        GamePanel(
+                            hud = ThereminSession.gameHud.value ?: fallbackGameHud(),
+                            onStart = { ThereminSession.gameCommand = GameCommand.Start },
+                            onRestart = { ThereminSession.gameCommand = GameCommand.Restart },
+                            onExit = { ThereminSession.stopRequested.value = true },
+                            onDifficulty = { ThereminSession.gameCommand = GameCommand.SetDifficulty(it) },
+                        )
+                    }
+                    AttachmentPanel(ThereminSession.LANE_PANEL_ID, size = laneSize) {
+                        PitchLaneBoard(ThereminSession.gameLane.value ?: GameLaneFrame.from(null, null, 0f))
+                    }
+                } else {
+                    AttachmentPanel(ThereminSession.PLAY_HUD_PANEL_ID, size = hudSize) {
+                        PlayHudPanel()
+                    }
+                    AttachmentPanel(ThereminSession.SCOPE_PANEL_ID, size = scopeSize) {
+                        ScopePanel()
+                    }
                 }
             }
         },
@@ -131,13 +171,22 @@ fun PlayStage() {
             // 上次调好的摆放;第一次演奏用默认值(正前方,不转向)
             val pose = PlayPlacement.load() ?: DEFAULT_PLAY_POSE
             val refs = ThereminSceneRefs()
-            buildThereminRig(
-                content,
-                attachments,
-                refs,
-                columnLength = pose.y - ThereminLayout.TABLE_TOP_THICKNESS - ThereminLayout.BASE_THICKNESS,
-                stretch = PlayPlacement.loadStretch(),
-                panels = listOf(
+            val gameMode = ThereminSession.gameMode.value
+            val panels = if (gameMode) {
+                listOf(
+                    PanelAttachment(
+                        ThereminSession.GAME_PANEL_ID,
+                        GAME_PANEL_POSITION,
+                        yawFacingUser(GAME_PANEL_POSITION, PLAY_USER_DISTANCE_M),
+                    ),
+                    PanelAttachment(
+                        ThereminSession.LANE_PANEL_ID,
+                        LANE_POSITION,
+                        yawFacingUser(LANE_POSITION, LANE_USER_DISTANCE_M),
+                    ),
+                )
+            } else {
+                listOf(
                     PanelAttachment(
                         ThereminSession.PLAY_HUD_PANEL_ID,
                         PLAY_HUD_POSITION,
@@ -148,13 +197,46 @@ fun PlayStage() {
                         SCOPE_POSITION,
                         yawFacingUser(SCOPE_POSITION, PLAY_USER_DISTANCE_M),
                     ),
-                ),
+                )
+            }
+            buildThereminRig(
+                content,
+                attachments,
+                refs,
+                columnLength = pose.y - ThereminLayout.TABLE_TOP_THICKNESS - ThereminLayout.BASE_THICKNESS,
+                stretch = PlayPlacement.loadStretch(),
+                panels = panels,
             )
+            if (gameMode) {
+                ThereminSession.gameMarkers = buildGameMarkers(refs)
+            }
             refs.root?.components[TransformComponent::class.java]?.apply {
                 setPosition(Vector3(pose.x, pose.y, pose.z))
                 setQuaternion(Quat(Vector3(0f, 1f, 0f), pose.yaw))
             }
             ThereminSession.playRefs = refs
         },
+    )
+}
+
+/**
+ * 面板第一帧的兜底快照:Stage 刚打开时 GameSystem 还没来得及发布第一帧,
+ * 先用当前曲目/音域算一个准备页,避免面板空着或者闪一下"音域不足"。
+ */
+private fun fallbackGameHud(): GameHud {
+    val song = SongLibrary.select(ThereminSession.songs.value, ThereminSession.songId.value)
+    val difficulty = ThereminSession.gameDifficulty.value
+    val playable = song != null && GameSession.prepare(
+        song,
+        ThereminSession.lowMidi.value,
+        ThereminSession.highMidi.value,
+        difficulty,
+    ) != null
+    return GameHud.from(
+        session = null,
+        songTitle = song?.title ?: "",
+        difficulty = difficulty,
+        playable = playable,
+        now = 0f,
     )
 }

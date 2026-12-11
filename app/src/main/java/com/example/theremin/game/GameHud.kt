@@ -68,7 +68,7 @@ data class GameHud(
                 combo = session.combo,
                 maxCombo = session.maxCombo,
                 progress = session.progressAt(now),
-                currentTargetMidi = session.activeTargetMidi ?: session.soundingTargetMidi(songTime),
+                currentTargetMidi = session.displayTargetMidi(songTime),
                 nextTargetMidi = session.upcomingTargetMidi(songTime),
                 currentCents = session.currentCents,
                 summary = session.summary,
@@ -128,7 +128,7 @@ data class GameLaneFrame(
                 countdown = session.countdownRemaining,
                 notes = session.laneNotes(songTime, LOOKAHEAD_SECONDS, PAST_SECONDS),
                 playerMidi = playerMidi,
-                activeTargetMidi = session.activeTargetMidi ?: session.soundingTargetMidi(songTime),
+                activeTargetMidi = session.displayTargetMidi(songTime),
                 currentCents = session.currentCents,
             )
         }

@@ -175,6 +175,34 @@ class GameSessionTest {
     }
 
     @Test
+    fun `a session that has not started is not treated as playing`() {
+        val session = prepare()
+        assertEquals(Float.NEGATIVE_INFINITY, session.songTimeAt(0f), 0f)
+        assertEquals(0f, session.progressAt(0f), 1e-5f)
+        assertNull(session.displayTargetMidi(session.songTimeAt(0f)))
+
+        // 准备页的 hud / 音高带:没有目标音,也不该有音符在流(这是之前的 bug)
+        val hud = GameHud.from(session, "小星星", GameDifficulty.NORMAL, playable = true, now = 0f)
+        assertNull(hud.currentTargetMidi)
+        val lane = GameLaneFrame.from(session, playerMidi = null, now = 0f)
+        assertTrue(lane.notes.isEmpty())
+        assertNull(lane.activeTargetMidi)
+
+        // 开始后倒计时里预告第一个音
+        session.start(0f)
+        session.update(0.5f, null)
+        assertEquals(GameSession.Phase.COUNTDOWN, session.phase)
+        assertEquals(session.targetMidiOf(0), session.displayTargetMidi(session.songTimeAt(0.5f)))
+    }
+
+    @Test
+    fun `a finished session has no target note any more`() {
+        val session = run(prepare(), ::perfectFeed)
+        assertEquals(GameSession.Phase.FINISHED, session.phase)
+        assertNull(session.displayTargetMidi(session.songTimeAt(1_000f)))
+    }
+
+    @Test
     fun `the real twinkle song can be played perfectly end to end`() {
         val song = SongFixtures.twinkle
         val session = GameSession.prepare(song, 36, 84, GameDifficulty.NORMAL)

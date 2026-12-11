@@ -40,6 +40,13 @@ class ThereminSceneRefs {
     /** 右手音高连线上的音高标尺(标准音的刻度)。 */
     val ruler = PitchRulerVisual()
 
+    /**
+     * 游戏模式复用场景的单位网格和材质(见 [buildGameMarkers]):
+     * 真机上新建网格是搭场景的主要开销,目标环不该再单独建一套。
+     */
+    internal var unitMeshes: UnitMeshes? = null
+    internal var rigMaterials: RigMaterials? = null
+
     // 上一次写入的值,用来跳过没有变化的小数帧,避免每帧分配和同步
     var rightMarkerAt: Vec3? = null
     var leftMarkerAt: Vec3? = null
@@ -356,6 +363,8 @@ suspend fun buildThereminRig(
 
     content.addEntity(root)
     refs.root = root
+    refs.unitMeshes = meshes
+    refs.rigMaterials = materials
     Log.i(
         BUILD_TAG,
         "scene built in ${(System.nanoTime() - buildStart) / 1_000_000} ms " +
@@ -379,7 +388,7 @@ suspend fun buildThereminRig(
 }
 
 /** 四种单位网格:长方体、圆柱、球、圆环。所有部件都靠缩放它们得到尺寸。 */
-private class UnitMeshes(
+internal class UnitMeshes(
     val box: MeshResource,
     val cylinder: MeshResource,
     val sphere: MeshResource,
@@ -398,7 +407,7 @@ private const val LED_X = 0.213f
  * 整机用到的材质。
  * 三种木头共用一张木纹贴图,靠底色区分深浅;前面板的刻度和文字印在贴图里(底色留白)。
  */
-private class RigMaterials {
+internal class RigMaterials {
     private val grain = ThereminTextures.wood(seed = 7)
 
     val tableWood = woodMaterial(0.30f, 0.195f, 0.125f, roughness = 0.50f)
