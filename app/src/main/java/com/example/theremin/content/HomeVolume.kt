@@ -44,7 +44,7 @@ private const val SHARED_USER_DISTANCE_M = 1.75f
  * 面板挂在乐器正上方居中。位置是相对桌面中心的(米);朝向按"用户在两米外"算,
  * 居中的一块其实不用转,留着这个函数是为了以后挪位置时自动跟着转。
  */
-private val HUD_POSITION = Vector3(0f, 0.80f, -0.12f)
+private val HUD_POSITION = Vector3(0f, 0.66f, 0.06f)
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this

@@ -134,47 +134,46 @@ private fun MainPage(onSettings: () -> Unit) {
     val demo = ThereminSession.demoEnabled.value
     val navigator = LocalSpatialNavigator.current
     val scope = rememberCoroutineScope()
-    val spaceText = if (stageOpen) "Full Space · 演奏中" else "共享空间"
+    val spaceText = if (stageOpen) "演奏中" else "共享空间"
 
-    // 用 weight 把内容撑满面板:不撑满时内容会被顶到面板外面(见 ui-main4~8 的排查)
     Column(modifier = Modifier.fillMaxSize()) {
         Text(
-            "特雷门琴 · 差拍发声",
+            "特雷门琴",
             style = PicoTheme.typography.headlineSmall,
             color = PicoTheme.colorScheme.labelPrimary,
         )
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(4.dp))
         Text(
-            "$spaceText · 手:${ThereminSession.handSource.value} · 追踪:${ThereminSession.trackingStatus.value}",
-            style = PicoTheme.typography.bodyLarge,
+            "$spaceText · 手:${ThereminSession.handSource.value} · ${ThereminSession.trackingStatus.value}",
+            style = PicoTheme.typography.bodyMedium,
             color = PicoTheme.colorScheme.labelSecondary,
         )
 
-        Spacer(Modifier.weight(1f))
+        Spacer(Modifier.height(24.dp))
 
-        // 两个模式按钮并排,各占一半,居中
+        // 两个模式按钮并排
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(CONTROL_GAP),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-            Button(
-                onClick = {
-                    scope.launch {
-                        if (stageOpen) {
-                            requestStop(navigator, scope)
-                        } else {
-                            // 演奏在 Stage 里的小桌上进行;窗口的最小化由 HomeVolume 在 Stage 打开后处理
-                            val result = navigator.openStage(ThereminSession.PLAY_STAGE_ID, StageStyle.Mixed)
-                            Log.i("Theremin", "openStage=$result")
+                Button(
+                    onClick = {
+                        scope.launch {
+                            if (stageOpen) {
+                                requestStop(navigator, scope)
+                            } else {
+                                // 演奏在 Stage 里的小桌上进行;窗口的最小化由 HomeVolume 在 Stage 打开后处理
+                                val result = navigator.openStage(ThereminSession.PLAY_STAGE_ID, StageStyle.Mixed)
+                                Log.i("Theremin", "openStage=$result")
+                            }
                         }
-                    }
-                },
-                size = ButtonDefaults.Max,
-            ) {
-                Text(if (stageOpen) "结束演奏" else "开始演奏")
-            }
+                    },
+                    size = ButtonDefaults.Max,
+                ) {
+                    Text(if (stageOpen) "结束演奏" else "开始演奏")
+                }
             }
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                 Button(
@@ -186,7 +185,7 @@ private fun MainPage(onSettings: () -> Unit) {
             }
         }
 
-        Spacer(Modifier.height(CONTROL_GAP))
+        Spacer(Modifier.height(12.dp))
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             Button(onClick = onSettings, size = ButtonDefaults.Max) {
                 Text("设置")
@@ -196,16 +195,17 @@ private fun MainPage(onSettings: () -> Unit) {
         Spacer(Modifier.weight(1f))
 
         // 最下面:演示曲目 + 演示开关
+        Text(
+            "演示曲目",
+            style = PicoTheme.typography.bodyMedium,
+            color = PicoTheme.colorScheme.labelSecondary,
+        )
+        Spacer(Modifier.height(6.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(LABEL_GAP),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                "演示曲目",
-                style = PicoTheme.typography.bodyLarge,
-                color = PicoTheme.colorScheme.labelSecondary,
-            )
             Box(Modifier.weight(1f)) {
                 SongDropdown()
             }

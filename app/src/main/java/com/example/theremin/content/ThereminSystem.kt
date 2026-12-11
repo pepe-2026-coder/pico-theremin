@@ -126,7 +126,8 @@ class ThereminSystem : System() {
         pushScope(engine)
 
         if (play && data != null) updateGrab(refs, data)
-        updateVisuals(refs, engine)
+        // 共享空间里演示只出声:虚拟手的标记和测距线不放,免得挡面板
+        updateVisuals(refs, engine, showHands = play)
 
         if (time >= nextTelemetryAt) {
             nextTelemetryAt = time + TELEMETRY_INTERVAL_S
@@ -324,11 +325,13 @@ class ThereminSystem : System() {
         return position.takeIf { it.isFinite() && it != Vector3.ZERO }
     }
 
-    private fun updateVisuals(refs: ThereminSceneRefs, engine: ThereminEngine) {
-        refs.rightMarkerAt = placeMarker(refs.rightMarker, engine.pitchHandPoint, refs.rightMarkerAt)
-        refs.leftMarkerAt = placeMarker(refs.leftMarker, engine.volumeHandPoint, refs.leftMarkerAt)
-        refs.pitchLineKey = placeLine(refs.pitchLine, engine.pitchHandPoint, engine.pitchContact, refs.pitchLineKey)
-        refs.volumeLineKey = placeLine(refs.volumeLine, engine.volumeHandPoint, engine.volumeContact, refs.volumeLineKey)
+    private fun updateVisuals(refs: ThereminSceneRefs, engine: ThereminEngine, showHands: Boolean) {
+        val pitchPoint = if (showHands) engine.pitchHandPoint else null
+        val volumePoint = if (showHands) engine.volumeHandPoint else null
+        refs.rightMarkerAt = placeMarker(refs.rightMarker, pitchPoint, refs.rightMarkerAt)
+        refs.leftMarkerAt = placeMarker(refs.leftMarker, volumePoint, refs.leftMarkerAt)
+        refs.pitchLineKey = placeLine(refs.pitchLine, pitchPoint, engine.pitchContact, refs.pitchLineKey)
+        refs.volumeLineKey = placeLine(refs.volumeLine, volumePoint, engine.volumeContact, refs.volumeLineKey)
     }
 
     /** 把手标记放到"手上离天线最近的点";手不在场或离得太远时隐藏。返回新的缓存位置。 */
