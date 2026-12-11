@@ -15,7 +15,12 @@ import android.util.Log
  * 缓冲区取系统最小缓冲区的一半(不小于两个硬件突发),在延迟和抗抖动之间折中。
  * 合成器参数由外部线程写入,这里只读。
  */
-class ThereminAudioOutput(context: Context, private val synth: HeterodyneSynth) {
+class ThereminAudioOutput(
+    context: Context,
+    private val synth: HeterodyneSynth,
+    /** 示波器面板用的波形缓冲;传 null 表示不需要。 */
+    private val scope: ScopeTrace? = null,
+) {
     private val audioManager = context.applicationContext.getSystemService(AudioManager::class.java)
 
     private var track: AudioTrack? = null
@@ -96,6 +101,7 @@ class ThereminAudioOutput(context: Context, private val synth: HeterodyneSynth) 
             audioTrack.play()
             while (running) {
                 synth.render(pcm)
+                scope?.pushWave(pcm, chunkFrames)
                 val written = audioTrack.write(pcm, 0, chunkFrames, AudioTrack.WRITE_BLOCKING)
                 if (written < 0) {
                     Log.e(TAG, "AudioTrack.write failed: $written")

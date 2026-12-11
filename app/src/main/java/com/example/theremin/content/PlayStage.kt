@@ -37,8 +37,12 @@ private val DEFAULT_PLAY_POSE =
  * 面板中心仍在桌面中心上方 0.5 米(见 HomeVolume),所以底边比原来低 7 厘米,
  * 仍在机箱顶面(桌面以上 10 厘米)之上,不会被机箱挡住。
  */
-internal const val HUD_WIDTH_DP = 680
-internal const val HUD_HEIGHT_DP = 850
+internal const val HUD_WIDTH_DP = 640
+internal const val HUD_HEIGHT_DP = 660
+
+/** 正前方那块只放两个按钮,小一点。 */
+internal const val ACTIONS_WIDTH_DP = 360
+internal const val ACTIONS_HEIGHT_DP = 240
 
 /**
  * 演奏时的紧凑面板:只留读数和"结束演奏",不挡视野。
@@ -47,7 +51,14 @@ internal const val HUD_HEIGHT_DP = 850
  */
 private const val PLAY_HUD_WIDTH_DP = 540
 private const val PLAY_HUD_HEIGHT_DP = 460
-private val PLAY_HUD_POSITION = Vector3(-0.24f, 0.46f, -0.20f)
+
+/** 紧凑面板挂在左下,别挡正前方的示波器。 */
+private val PLAY_HUD_POSITION = Vector3(-0.52f, 0.30f, -0.18f)
+
+/** 正前方的示波器:音高轨迹 + 波形 + 音量柱。 */
+private const val SCOPE_WIDTH_DP = 720
+private const val SCOPE_HEIGHT_DP = 420
+private val SCOPE_POSITION = Vector3(0f, 0.56f, -0.30f)
 
 /**
  * 演奏用的 Stage(Full Space)。
@@ -62,6 +73,7 @@ fun PlayStage() {
     val lifecycleOwner = LocalLifecycleOwner.current
     val density = LocalDensity.current
     val hudSize = with(density) { IntSize(PLAY_HUD_WIDTH_DP.dp.roundToPx(), PLAY_HUD_HEIGHT_DP.dp.roundToPx()) }
+    val scopeSize = with(density) { IntSize(SCOPE_WIDTH_DP.dp.roundToPx(), SCOPE_HEIGHT_DP.dp.roundToPx()) }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -88,6 +100,9 @@ fun PlayStage() {
             AttachmentPanel(ThereminSession.PLAY_HUD_PANEL_ID, size = hudSize) {
                 PlayHudPanel()
             }
+            AttachmentPanel(ThereminSession.SCOPE_PANEL_ID, size = scopeSize) {
+                ScopePanel()
+            }
         },
         initial = { content, attachments ->
             // 上次调好的摆放;第一次演奏用默认值(正前方,不转向)
@@ -97,9 +112,11 @@ fun PlayStage() {
                 content,
                 attachments,
                 refs,
-                ThereminSession.PLAY_HUD_PANEL_ID,
                 columnLength = pose.y - ThereminLayout.TABLE_TOP_THICKNESS - ThereminLayout.BASE_THICKNESS,
-                hudPosition = PLAY_HUD_POSITION,
+                panels = listOf(
+                    PanelAttachment(ThereminSession.PLAY_HUD_PANEL_ID, PLAY_HUD_POSITION),
+                    PanelAttachment(ThereminSession.SCOPE_PANEL_ID, SCOPE_POSITION),
+                ),
             )
             refs.root?.components[TransformComponent::class.java]?.apply {
                 setPosition(Vector3(pose.x, pose.y, pose.z))

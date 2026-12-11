@@ -110,13 +110,19 @@ private const val CHEEK_RISE = 0.0015f
  * @param columnLength 立柱长度(米),即桌面到地面的距离。
  * @param hudPosition 面板在桌面坐标系里的位置(米)。
  */
+/** 挂到场景里的一块面板:附件 id、在桌面坐标系里的位置(米)、绕竖直轴的朝向(弧度)。 */
+data class PanelAttachment(
+    val id: String,
+    val position: Vector3,
+    val yaw: Float = 0f,
+)
+
 suspend fun buildThereminRig(
     content: SpatialViewContent,
     attachments: SpatialViewAttachments,
     refs: ThereminSceneRefs,
-    hudPanelId: String?,
     columnLength: Float,
-    hudPosition: Vector3,
+    panels: List<PanelAttachment>,
 ) {
     val buildStart = System.nanoTime()
 
@@ -149,13 +155,15 @@ suspend fun buildThereminRig(
             "${rig.partCount} parts)",
     )
 
-    // 面板挂在桌子后上方
-    if (hudPanelId != null) {
-        attachments.entity(hudPanelId)?.let { hud ->
-            hud.components[TransformComponent::class.java]?.setPosition(hudPosition)
-            root.addChild(hud)
-            refs.hud = hud
+    // 面板挂在桌子上方(控制台在左斜前,动作按钮在正前)
+    for (panel in panels) {
+        val entity = attachments.entity(panel.id) ?: continue
+        entity.components[TransformComponent::class.java]?.apply {
+            setPosition(panel.position)
+            if (panel.yaw != 0f) setQuaternion(Quat(Vector3(0f, 1f, 0f), panel.yaw))
         }
+        root.addChild(entity)
+        refs.hud = entity
     }
 }
 

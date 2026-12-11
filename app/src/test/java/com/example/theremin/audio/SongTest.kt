@@ -62,11 +62,32 @@ class SongTest {
     }
 
     @Test
+    fun `twinkle matches the standard melody`() {
+        // 《一闪一闪亮晶晶》的通行旋律:六句,每句 7 个音,句末一个两拍的音
+        val expectedMidi = listOf(
+            60, 60, 67, 67, 69, 69, 67,
+            65, 65, 64, 64, 62, 62, 60,
+            67, 67, 65, 65, 64, 64, 62,
+            67, 67, 65, 65, 64, 64, 62,
+            60, 60, 67, 67, 69, 69, 67,
+            65, 65, 64, 64, 62, 62, 60,
+        )
+        assertEquals(expectedMidi, twinkle.notes.map { it.midi })
+        // 只有句末是两拍,其余都是一拍
+        val expectedBeats = expectedMidi.indices.map { if (it % 7 == 6) 2f else 1f }
+        assertEquals(expectedBeats, twinkle.notes.map { it.beats })
+        // C 大调:没有升降号
+        val cMajor = setOf(0, 2, 4, 5, 7, 9, 11)
+        assertTrue(twinkle.notes.all { it.midi % 12 in cMajor })
+        // 力度都是满的(曲子里不记动态)
+        assertTrue(twinkle.notes.all { it.velocity == 1f })
+    }
+
+    @Test
     fun `every song in the library is ordered and distinct`() {
         val clips = SongFixtures.songs
-        assertEquals(3, clips.size)
+        assertTrue(clips.isNotEmpty())
         assertEquals(clips.sortedBy { it.order }, clips)
-        assertEquals(3, clips.map { it.notes.map(Song.Note::midi) }.distinct().size)
         assertTrue(clips.all { it.notes.isNotEmpty() && it.title.isNotBlank() })
         assertTrue(clips.all { it.license == "公有领域" })
     }

@@ -19,6 +19,8 @@ import com.pico.spatial.tracking.hand.HandTrackingProvider
 object ThereminSession {
     const val PLAY_STAGE_ID = "ThereminPlayStage"
     const val SHARED_HUD_PANEL_ID = "thereminHudShared"
+    const val ACTIONS_PANEL_ID = "thereminActions"
+    const val SCOPE_PANEL_ID = "thereminScope"
     const val PLAY_HUD_PANEL_ID = "thereminHudPlay"
 
     var engine: ThereminEngine? = null

@@ -36,6 +36,16 @@ private const val HAND_TRACKING_REQUEST_CODE = 4101
 private const val SHARED_TABLE_Y = -0.25f
 private const val SHARED_COLUMN_LENGTH = 0.25f
 
+/**
+ * 控制台挂在桌子左侧、稍微靠前,并且朝用户转一点,所以叫"左斜前方"。
+ * 位置是相对桌面中心的(米),真机上不合适就改这三个数。
+ */
+private val CONSOLE_POSITION = Vector3(-0.40f, 0.44f, 0.02f)
+private const val CONSOLE_YAW = -0.35f
+
+/** 正前方那块:只有"开始演奏 / 游戏模式",放在视线高度,不转。 */
+private val ACTIONS_POSITION = Vector3(0.10f, 0.52f, -0.14f)
+
 private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
@@ -55,7 +65,10 @@ fun HomeVolume() {
     val engine = remember { ThereminEngine(context) }
     val refs = remember { ThereminSceneRefs() }
     val provider = remember { HandTrackingProvider() }
-    val hudSize = with(density) { IntSize(HUD_WIDTH_DP.dp.roundToPx(), HUD_HEIGHT_DP.dp.roundToPx()) }
+    val consoleSize = with(density) {
+        IntSize(HUD_WIDTH_DP.dp.roundToPx(), HUD_HEIGHT_DP.dp.roundToPx())
+    }
+    val actionsSize = with(density) { IntSize(ACTIONS_WIDTH_DP.dp.roundToPx(), ACTIONS_HEIGHT_DP.dp.roundToPx()) }
     val stageOpen = ThereminSession.stageOpen.value
     val stopRequested = ThereminSession.stopRequested.value
 
@@ -119,8 +132,11 @@ fun HomeVolume() {
     SpatialView(
         modifier = Modifier.fillMaxSize(),
         attachments = {
-            AttachmentPanel(ThereminSession.SHARED_HUD_PANEL_ID, size = hudSize) {
-                HudPanel()
+            AttachmentPanel(ThereminSession.SHARED_HUD_PANEL_ID, size = consoleSize) {
+                ConsolePanel()
+            }
+            AttachmentPanel(ThereminSession.ACTIONS_PANEL_ID, size = actionsSize) {
+                ActionsPanel()
             }
         },
         initial = { content, attachments ->
@@ -128,9 +144,11 @@ fun HomeVolume() {
                 content,
                 attachments,
                 refs,
-                ThereminSession.SHARED_HUD_PANEL_ID,
-                SHARED_COLUMN_LENGTH,
-                Vector3(-0.10f, 0.50f, -0.12f),
+                columnLength = SHARED_COLUMN_LENGTH,
+                panels = listOf(
+                    PanelAttachment(ThereminSession.SHARED_HUD_PANEL_ID, CONSOLE_POSITION, CONSOLE_YAW),
+                    PanelAttachment(ThereminSession.ACTIONS_PANEL_ID, ACTIONS_POSITION),
+                ),
             )
             refs.root?.components[TransformComponent::class.java]?.setPosition(Vector3(0f, SHARED_TABLE_Y, 0f))
         },

@@ -23,6 +23,10 @@ PICO OS 6 的 Spatial SDK(Kotlin)应用。一台用代码搭出来的特雷门�
   默认距离 0.55 米(桌面进深 0.40 米,再近桌沿就压在肚子上,每次都要手动往外拉);
   抓桌调过之后把位置和角度存进 `theremin` 的 SharedPreferences(`PlayPlacement`),下次打开直接恢复。
 - **面板挂在场景里**:用 `AttachmentPanel` 挂到实体上,而不是放在窗口底板上,这样可以控制它的空间位置。
+  共享空间挂两块:动作面板在正前方(只有开始演奏/游戏模式),控制台在左斜前方并转了一点角度。
+  位置都是 `HomeVolume.kt` / `PlayStage.kt` 里的常量,真机上调数值就行。
+- **示波器用 2D 面板而不是 3D 网格**:演奏时正前方的音高轨迹、波形、音量柱都画在 `AttachmentPanel` 的 Canvas 上。
+  音高/音量由每帧逻辑写进 `ScopeTrace`,波形由音频线程写,面板每 33 ms 拷一份快照再画。
 - **录音乐器用真实采样**:二胡、小提琴、笛子是 CC0 的真实单音录音(见 README 的来源表),按音高变速循环播放;
   录音只覆盖各自的音域(面板会显示),没有采样时退回算法合成。采样用 `tools/prepare_instruments.py` 重新生成。
 - **附件面板里不用 `SegmentControl`**:真机上它会让整个附件面板不显示(模拟器里正常,日志里没有异常,面板仍在布局)。音色选择改用 `ToggleButton`。
@@ -35,7 +39,8 @@ PICO OS 6 的 Spatial SDK(Kotlin)应用。一台用代码搭出来的特雷门�
 | `content/HomeVolume.kt` | 体积窗口:`SpatialView`、面板挂载、注册每帧 System、启动手部追踪并申请权限 |
 | `content/ThereminScene.kt` | 用代码搭小桌(桌面、立柱、底座)和特雷门琴(机箱、天线、旋钮、手部标记、测距连线) |
 | `content/ThereminSystem.kt` | 每帧逻辑:取手部关节 → 算手到天线的最近距离 → 更新声音和画面 → 双手握拳抓桌(高度、距离、朝向)→ 刷新面板遥测 |
-| `content/HudPanel.kt` | 共享空间的控制面板(两个振荡器频率、差频、电容、音域、曲目/音色选择、开始/结束、演示、静音、音域下拉框、两个滑块)和演奏时的紧凑面板 |
+| `content/HudPanel.kt` | 共享空间的两块面板:左斜前方的控制台(读数、曲目下拉框、音域两个下拉框并排、两个滑块、演示/静音)和正前方的动作面板(开始演奏 / 游戏模式);另有演奏时的紧凑面板 |
+| `content/ScopePanel.kt` | 演奏时正前方的示波器:音高轨迹(横轴时间、竖轴音高)+ 音名/频率 + 音量柱 + 波形条 |
 | `content/PlayStage.kt` | 演奏 Stage:在用户身前搭一张小桌(演奏用),挂紧凑面板,上报生命周期 |
 | `content/PlayPlacement.kt` | 小桌的摆放:相对双脚的位置/角度、默认值、范围和 SharedPreferences 记忆(`TablePose` 是纯 Kotlin) |
 | `content/ThereminSession.kt` | 进程内共享状态(设置、Stage 是否打开、遥测) |
@@ -55,7 +60,8 @@ PICO OS 6 的 Spatial SDK(Kotlin)应用。一台用代码搭出来的特雷门�
 | `audio/InstrumentLibrary.kt` | 从 `assets/instruments/<音色>/` 读取 `manifest.json` 和 16 位单声道 WAV |
 | `audio/TimbreVoice.kt` | 音色合成器:有采样时播放录音(音量补偿 + tanh 软限幅),否则特雷门琴用 tanh 整形、二胡/小提琴/笛子用加法合成 |
 | `audio/ThereminAudioOutput.kt` | 独立音频线程 + 低延迟 `AudioTrack` |
-| `audio/NoteNames.kt` | 频率 → 音名和音分 |
+| `audio/NoteNames.kt` | 频率 ↔ 音名 / 音分 / MIDI 音符号(含浮点音高) |
+| `audio/ScopeTrace.kt` | 示波器面板的数据:音高/音量轨迹和波形快照(纯 Kotlin) |
 
 ## 用到的 SDK 能力
 
@@ -92,8 +98,10 @@ pico-cli app logcat --package com.example.theremin --device <设备ID>   # 看 T
 
 已在真机验证:裸手追踪(音高、音量随手移动)、握拳抓桌(高度、距离、朝向)、
 "开始演奏"后窗口最小化、音域下拉框(最低音/最高音,音名标注,默认 C2–C6)。
-曲库、`.song` 解析、移调、滑音/音头规则由单元测试覆盖(`Song*Test`);全部单元测试 119 个,`./gradlew testDebugUnitTest` 全绿;
-`tools/midi2song/test_midi2song.py` 覆盖 MIDI 转换。面板新增的"曲目"一行只验证到编译通过,真机布局还没看。
+曲库、`.song` 解析、移调、滑音/音头规则由单元测试覆盖(`Song*Test`),示波器的缓冲由 `ScopeTraceTest` 覆盖;
+全部单元测试 127 个,`./gradlew testDebugUnitTest` 全绿;
+`tools/midi2song/test_midi2song.py` 覆盖 MIDI 转换。
+面板重排(两块面板、曲目下拉框、音域并排)和示波器只验证到编译和单元测试,真机上的位置、角度、可读性都还没看。
 四种音色的音高、谐波特征、起音和静音由单元测试覆盖;`SamplePreviewTest` 用真实采样把演示曲各渲染一遍
 (写到 `app/build/sample-preview/`),检查音准、八度、静音空隙和削波。听感是否像二胡、小提琴、笛子需要人耳判断。
 
@@ -101,7 +109,7 @@ pico-cli app logcat --package com.example.theremin --device <设备ID>   # 看 T
 
 ## 下一步
 
-1. 真机调试(见 README 的真机清单),重点看面板加了"曲目"一行之后的布局。
+1. 真机调试(见 README 的真机清单):重点看两块面板的位置/角度、示波器的可读性。
 2. 游戏模式:乐谱作为目标音高线(前方流动的 3D 音高带),右手侧显示下一个音和"当前手 → 目标位置"的连线;
    判定用音分而不是距离,音量判定可选。
 3. 自由演奏的内录:把两只手的音高曲线和音量曲线录成独立的 `.take`(存音高不存距离,换音域回放仍准),

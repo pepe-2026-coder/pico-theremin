@@ -14,7 +14,7 @@ object SongFixtures {
             .firstOrNull { it.isDirectory }
             ?: error("找不到 assets/songs")
 
-    /** 按曲库顺序排好的三首曲子。 */
+    /** 按曲库顺序排好的曲子。 */
     val songs: List<Song> by lazy {
         SongLibrary.sorted(
             directory.listFiles().orEmpty()
@@ -24,16 +24,12 @@ object SongFixtures {
     }
 
     val twinkle: Song get() = song("twinkle")
-    val erquan: Song get() = song("erquan")
-    val salutdamour: Song get() = song("salutdamour")
 
     fun song(id: String): Song = songs.first { it.id == id }
 
-    /** 每种音色配一首曲子来渲染。曲子和音色本来没有绑定关系,这里只是为了每种音色都有素材。 */
-    fun forTimbre(timbre: Timbre): Song = when (timbre) {
-        Timbre.THEREMIN -> twinkle
-        Timbre.ERHU -> erquan
-        Timbre.VIOLIN -> salutdamour
-        Timbre.DIZI -> twinkle
-    }
+    /**
+     * 渲染时用哪首曲子。曲子和音色本来没有绑定关系,所有音色都用同一首;
+     * 留这个函数是为了以后一种音色配一首时不改调用点。
+     */
+    fun forTimbre(timbre: Timbre): Song = twinkle
 }

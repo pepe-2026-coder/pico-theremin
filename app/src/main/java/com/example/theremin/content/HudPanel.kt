@@ -22,9 +22,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.theremin.audio.NoteNames
 import com.example.theremin.audio.PitchRange
+import com.example.theremin.audio.SongLibrary
 import com.example.theremin.audio.Timbre
 import com.pico.spatial.ui.design.Button
 import com.pico.spatial.ui.design.ButtonDefaults
@@ -78,6 +80,9 @@ private val SWITCH_GROUP_GAP = 32.dp
 /** 分组之间的间距:读数区到操作区,以及"结束演奏"这类独立操作的上下。 */
 private val GROUP_GAP = 24.dp
 
+/** 一行里放两个下拉框时,左侧标签的宽度(整行的标签放不下)。 */
+private val HALF_LABEL_WIDTH = 64.dp
+
 /** 只读读数行之间的间距。 */
 private val READOUT_GAP = 4.dp
 
@@ -99,17 +104,15 @@ private const val SWITCH_SCALE = 1.5f
 private val SWITCH_SCALE_PADDING = 10.dp
 
 /**
- * 挂在场景里的控制面板:实时显示两个振荡器的频率、差频和天线电容,
- * 并提供"开始/结束演奏"、演示、静音、曲目选择、音色选择、音域下拉框和两个调音滑块。
+ * 控制台:挂在左斜前方,放读数、曲目、音域和调音滑块。
+ * "开始演奏 / 游戏模式"在正前方的另一块面板上(见 [ActionsPanel])。
  */
 @Composable
-fun HudPanel() {
+fun ConsolePanel() {
     val telemetry = ThereminSession.telemetry.value
     val stageOpen = ThereminSession.stageOpen.value
     val demo = ThereminSession.demoEnabled.value
     val muted = ThereminSession.muted.value
-    val navigator = LocalSpatialNavigator.current
-    val scope = rememberCoroutineScope()
 
     val spaceText = if (stageOpen) "Full Space · 演奏中" else "共享空间"
     val lowMidi = ThereminSession.lowMidi.value
@@ -159,51 +162,27 @@ fun HudPanel() {
             Readout("音域", rangeText)
         }
 
-        // 操作区:每个控件 56dp 高,相邻控件之间至少 16dp
         Spacer(Modifier.height(GROUP_GAP))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(SWITCH_GROUP_GAP),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Button(
-                onClick = {
-                    scope.launch {
-                        if (stageOpen) {
-                            requestStop(navigator, scope)
-                        } else {
-                            // 演奏在 Stage 里的小桌上进行;窗口的最小化由 HomeVolume 在 Stage 打开后处理
-                            val result = navigator.openStage(ThereminSession.PLAY_STAGE_ID, StageStyle.Mixed)
-                            Log.i("Theremin", "openStage=$result")
-                        }
-                    }
-                },
-                size = ButtonDefaults.Max,
-            ) {
-                Text(if (stageOpen) "结束演奏" else "开始演奏")
-            }
-            SwitchControl("演示", demo) { ThereminSession.demoEnabled.value = it }
-            SwitchControl("静音", muted) { ThereminSession.muted.value = it }
-        }
-
-        Spacer(Modifier.height(CONTROL_GAP))
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(LABEL_GAP),
             verticalAlignment = Alignment.Top,
         ) {
             ControlLabel("曲目")
-            SongSelector()
+            SongDropdown()
         }
 
-        Spacer(Modifier.height(CONTROL_GAP))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(LABEL_GAP),
-            verticalAlignment = Alignment.Top,
-        ) {
-            ControlLabel("音色")
-            TimbreSelector()
+        // 音色选择:只留特雷门琴(另外三种音色的演示曲还不准,先藏起来)
+        if (Timbre.enabled.size > 1) {
+            Spacer(Modifier.height(CONTROL_GAP))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(LABEL_GAP),
+                verticalAlignment = Alignment.Top,
+            ) {
+                ControlLabel("音色")
+                TimbreSelector()
+            }
         }
 
         Spacer(Modifier.height(CONTROL_GAP))
@@ -213,17 +192,35 @@ fun HudPanel() {
             range = 0f..0.15f,
             valueText = String.format(Locale.US, "%.0f cm", ThereminSession.softening.value * 100f),
         ) { ThereminSession.softening.value = it }
+        // 最低音 / 最高音并成一行,各占一半
         Spacer(Modifier.height(CONTROL_GAP))
-        NoteDropdown("最低音", lowMidi, PitchRange.MIN_LOW_MIDI..PitchRange.MAX_LOW_MIDI) { value ->
-            val (low, high) = PitchRange.clampLow(value, ThereminSession.highMidi.value)
-            ThereminSession.lowMidi.value = low
-            ThereminSession.highMidi.value = high
-        }
-        Spacer(Modifier.height(CONTROL_GAP))
-        NoteDropdown("最高音", highMidi, PitchRange.MIN_HIGH_MIDI..PitchRange.MAX_HIGH_MIDI) { value ->
-            val (low, high) = PitchRange.clampHigh(ThereminSession.lowMidi.value, value)
-            ThereminSession.lowMidi.value = low
-            ThereminSession.highMidi.value = high
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(CONTROL_GAP),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            NoteDropdown(
+                label = "最低音",
+                midi = lowMidi,
+                options = PitchRange.MIN_LOW_MIDI..PitchRange.MAX_LOW_MIDI,
+                modifier = Modifier.weight(1f),
+                labelWidth = HALF_LABEL_WIDTH,
+            ) { value ->
+                val (low, high) = PitchRange.clampLow(value, ThereminSession.highMidi.value)
+                ThereminSession.lowMidi.value = low
+                ThereminSession.highMidi.value = high
+            }
+            NoteDropdown(
+                label = "最高音",
+                midi = highMidi,
+                options = PitchRange.MIN_HIGH_MIDI..PitchRange.MAX_HIGH_MIDI,
+                modifier = Modifier.weight(1f),
+                labelWidth = HALF_LABEL_WIDTH,
+            ) { value ->
+                val (low, high) = PitchRange.clampHigh(ThereminSession.lowMidi.value, value)
+                ThereminSession.lowMidi.value = low
+                ThereminSession.highMidi.value = high
+            }
         }
         Spacer(Modifier.height(CONTROL_GAP))
         SliderRow(
@@ -232,6 +229,62 @@ fun HudPanel() {
             range = 0f..3f,
             valueText = String.format(Locale.US, "%.1f", ThereminSession.brightness.value),
         ) { ThereminSession.brightness.value = it }
+
+        Spacer(Modifier.height(GROUP_GAP))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(SWITCH_GROUP_GAP),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SwitchControl("演示", demo) { ThereminSession.demoEnabled.value = it }
+            SwitchControl("静音", muted) { ThereminSession.muted.value = it }
+        }
+    }
+}
+
+/**
+ * 正前方那块面板:只放最主要的两个入口。
+ * 系统不提供头部位姿,面板高度按站立时的视线高度来取(见 HomeVolume 的位置常量)。
+ */
+@Composable
+fun ActionsPanel() {
+    val stageOpen = ThereminSession.stageOpen.value
+    val navigator = LocalSpatialNavigator.current
+    val scope = rememberCoroutineScope()
+    Column(
+        modifier = Modifier.fillMaxSize().backgroundMaterial().padding(PANEL_PADDING),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Button(
+            onClick = {
+                scope.launch {
+                    if (stageOpen) {
+                        requestStop(navigator, scope)
+                    } else {
+                        // 演奏在 Stage 里的小桌上进行;窗口的最小化由 HomeVolume 在 Stage 打开后处理
+                        val result = navigator.openStage(ThereminSession.PLAY_STAGE_ID, StageStyle.Mixed)
+                        Log.i("Theremin", "openStage=$result")
+                    }
+                }
+            },
+            size = ButtonDefaults.Max,
+        ) {
+            Text(if (stageOpen) "结束演奏" else "开始演奏")
+        }
+        Spacer(Modifier.height(CONTROL_GAP))
+        Button(
+            onClick = { Log.i("Theremin", "游戏模式还没做") },
+            size = ButtonDefaults.Max,
+        ) {
+            Text("游戏模式")
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "游戏模式开发中",
+            style = PicoTheme.typography.bodyMedium,
+            color = PicoTheme.colorScheme.labelSecondary,
+        )
     }
 }
 
@@ -381,46 +434,42 @@ private fun SliderRow(
 }
 
 /**
- * 曲目选择:曲库里所有 `.song` 文件,按 `order` 排好。
+ * 曲目选择:下拉框,列出曲库里所有 `.song` 文件,按 `order` 排好。
  * 曲子和音色没有绑定关系,同一首曲子换任何音色都能弹。
  */
 @Composable
-private fun SongSelector(contentPadding: PaddingValues = TIMBRE_BUTTON_PADDING) {
+private fun SongDropdown() {
     val songs = ThereminSession.songs.value
-    val current = ThereminSession.songId.value
-    if (songs.isEmpty()) {
-        Text(
-            "曲库为空",
-            style = PicoTheme.typography.bodyLarge,
-            color = PicoTheme.colorScheme.labelSecondary,
-        )
-        return
-    }
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(CONTROL_GAP),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        songs.forEach { song ->
-            ToggleButton(
-                checked = current == song.id,
-                onCheckedChange = { ThereminSession.songId.value = song.id },
-                size = ToggleButtonDefaults.Max,
-                contentPadding = contentPadding,
-            ) {
-                Text(song.title)
+    val current = SongLibrary.select(songs, ThereminSession.songId.value)
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Button(onClick = { if (songs.isNotEmpty()) open = true }, size = ButtonDefaults.Max) {
+            Text(current?.title ?: "曲库为空")
+        }
+        if (open) {
+            Menu(onDismissRequest = { open = false }, hasScrollIndicator = songs.size > 6) {
+                songs.forEach { song ->
+                    MenuItem(
+                        title = { Text(song.title) },
+                        onClick = {
+                            ThereminSession.songId.value = song.id
+                            open = false
+                        },
+                    )
+                }
             }
         }
     }
 }
 
-/** 音色选择:特雷门琴 / 二胡 / 小提琴 / 笛子。 */
+/** 音色选择:先只开特雷门琴,另外三种的演示曲还不准。 */
 @Composable
 private fun TimbreSelector(contentPadding: PaddingValues = TIMBRE_BUTTON_PADDING) {
     val current = ThereminSession.timbre.value
     val sampled = ThereminSession.sampleRanges.value[current]
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(CONTROL_GAP), verticalAlignment = Alignment.CenterVertically) {
-            Timbre.entries.forEach { timbre ->
+            Timbre.enabled.forEach { timbre ->
                 ToggleButton(
                     checked = current == timbre,
                     onCheckedChange = { ThereminSession.timbre.value = timbre },
@@ -447,17 +496,32 @@ private fun TimbreSelector(contentPadding: PaddingValues = TIMBRE_BUTTON_PADDING
 /** 音域超出录音范围多少个半音以上时提示。 */
 private const val OUT_OF_SAMPLE_RANGE = 12
 
-/** 音高下拉框:点按钮展开菜单,选项是范围内的所有半音,用音名标注。 */
+/**
+ * 音高下拉框:点按钮展开菜单,选项是范围内的所有半音,用音名标注。
+ * [modifier] / [labelWidth] 让两个下拉框能并排各占半行。
+ */
 @Composable
-private fun NoteDropdown(label: String, midi: Int, options: IntRange, onSelect: (Int) -> Unit) {
+private fun NoteDropdown(
+    label: String,
+    midi: Int,
+    options: IntRange,
+    modifier: Modifier = Modifier,
+    labelWidth: Dp = LABEL_WIDTH,
+    onSelect: (Int) -> Unit,
+) {
     var open by remember { mutableStateOf(false) }
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(LABEL_GAP),
     ) {
-        ControlLabel(label)
-        Box {
+        Box(
+            modifier = Modifier.width(labelWidth).heightIn(min = CONTROL_HEIGHT),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(label, style = PicoTheme.typography.bodyLarge, color = PicoTheme.colorScheme.labelSecondary)
+        }
+        Box(Modifier.weight(1f)) {
             Button(onClick = { open = true }, size = ButtonDefaults.Max) { Text(noteText(midi)) }
             if (open) {
                 Menu(onDismissRequest = { open = false }, hasScrollIndicator = true) {

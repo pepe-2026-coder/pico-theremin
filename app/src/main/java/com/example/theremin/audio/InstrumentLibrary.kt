@@ -17,8 +17,8 @@ object InstrumentLibrary {
     fun loadAll(context: Context, onLoaded: (Map<Timbre, InstrumentSamples>) -> Unit) {
         val appContext = context.applicationContext
         Thread({
-            // 特雷门琴音色本来就是合成的,不需要采样
-            val bank = Timbre.entries.filter { it != Timbre.THEREMIN }.mapNotNull { timbre ->
+            // 只加载开放的音色;特雷门琴本来就是合成的,没有采样
+            val bank = Timbre.enabled.filter { it != Timbre.THEREMIN }.mapNotNull { timbre ->
                 load(appContext, timbre)?.let { timbre to it }
             }.toMap()
             Log.i(TAG, "instrument samples loaded: ${bank.keys}")

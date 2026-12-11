@@ -16,6 +16,15 @@ enum class Timbre(val label: String) {
 
     /** 笛子:吹管乐器,基音为主,笛膜让 3 kHz 附近的高次谐波突出,带气息声。 */
     DIZI("笛子"),
+    ;
+
+    companion object {
+        /**
+         * 现在开放的音色。二胡、小提琴、笛子的演示曲还不准,先只开特雷门琴,
+         * 免得它们的录音和曲子被听到;加回来只改这一行。
+         */
+        val enabled: List<Timbre> = listOf(THEREMIN)
+    }
 }
 
 /**

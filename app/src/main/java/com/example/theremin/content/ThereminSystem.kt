@@ -123,6 +123,7 @@ class ThereminSystem : System() {
         }
         engine.updateHands(hands?.first, hands?.second)
         engine.setSounding(hands != null)
+        pushScope(engine)
 
         if (play && data != null) updateGrab(refs, data)
         updateVisuals(refs, engine)
@@ -131,6 +132,24 @@ class ThereminSystem : System() {
             nextTelemetryAt = time + TELEMETRY_INTERVAL_S
             publish(engine, real != null, provider)
         }
+    }
+
+    /**
+     * 把这一帧的音高和音量写进示波器面板的缓冲(见 [ScopeTrace])。
+     * 手不在感应范围、也不在演示时写 NaN,面板在那一段断开轨迹。
+     */
+    private fun pushScope(engine: ThereminEngine) {
+        val circuit = engine.circuit
+        val distance = engine.pitchDistanceM
+        val hz = if (distance.isFinite()) circuit.beatHz(distance.toDouble()) else Double.NaN
+        val sounding = hz.isFinite() && hz > MIN_SCOPE_HZ && distance <= circuit.pitchFarM
+        val midi = if (sounding) NoteNames.midiFromHz(hz).toFloat() else Float.NaN
+        val gain = if (engine.volumeDistanceM.isFinite()) {
+            circuit.volumeGain(engine.volumeDistanceM.toDouble())
+        } else {
+            0.0
+        }
+        engine.scope.pushPitch(midi, gain.toFloat())
     }
 
     /** 读取手部追踪的全部关节并换算到特雷门琴本地坐标。两只手都不在场时返回 null。 */
@@ -443,6 +462,9 @@ class ThereminSystem : System() {
 
         /** 抓取保持阶段,判定范围放大的倍数。 */
         const val GRAB_HOLD_REACH_SCALE = 1.3f
+
+        /** 低于这个频率不算出声(和面板上音高读数的门限一致)。 */
+        const val MIN_SCOPE_HZ = 20.0
 
         /** 开始抓取和松手都要连续满足这么多帧才生效(防抖)。 */
         const val GRAB_DEBOUNCE_FRAMES = 3

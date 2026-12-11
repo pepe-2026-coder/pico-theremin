@@ -4,6 +4,7 @@ import android.content.Context
 import com.example.theremin.audio.HeterodyneSynth
 import com.example.theremin.audio.InstrumentLibrary
 import com.example.theremin.audio.NoteNames
+import com.example.theremin.audio.ScopeTrace
 import com.example.theremin.audio.ThereminAudioOutput
 import com.example.theremin.audio.ThereminCircuit
 
@@ -17,7 +18,10 @@ import com.example.theremin.audio.ThereminCircuit
 class ThereminEngine(context: Context) {
     val circuit = ThereminCircuit()
     val synth = HeterodyneSynth(circuit)
-    private val audio = ThereminAudioOutput(context, synth)
+
+    /** 演奏面板上的音高轨迹 / 波形 / 音量,由每帧逻辑和音频线程写入。 */
+    val scope = ScopeTrace()
+    private val audio = ThereminAudioOutput(context, synth, scope)
 
     init {
         // 录音采样在后台加载,加载好之前先用合成音色
