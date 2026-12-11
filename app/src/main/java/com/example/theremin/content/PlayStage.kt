@@ -37,7 +37,7 @@ private val DEFAULT_PLAY_POSE =
  * 面板中心仍在桌面中心上方 0.5 米(见 HomeVolume),所以底边比原来低 7 厘米,
  * 仍在机箱顶面(桌面以上 10 厘米)之上,不会被机箱挡住。
  */
-internal const val HUD_WIDTH_DP = 640
+internal const val HUD_WIDTH_DP = 760
 
 /** 演奏时人离桌面中心约 0.55 米,和摆放的默认距离一致。 */
 private const val PLAY_USER_DISTANCE_M = 0.55f
@@ -46,30 +46,30 @@ private const val PLAY_USER_DISTANCE_M = 0.55f
  * 控制台的高度:六行读数 + 曲目 + 音域 + 两个滑块 + 两个开关,算下来约 720dp。
  * 少给 80dp 时最后一行(演示/静音)会被裁掉,所以留一点余量。
  */
-internal const val HUD_HEIGHT_DP = 760
+internal const val HUD_HEIGHT_DP = 640
 
-/** 正前方那块只放两个按钮,小一点。 */
-internal const val ACTIONS_WIDTH_DP = 360
-internal const val ACTIONS_HEIGHT_DP = 240
+/** 正前方那块只放两个按钮,但别做太小:空间应用里面板可以给足。 */
+internal const val ACTIONS_WIDTH_DP = 700
+internal const val ACTIONS_HEIGHT_DP = 200
 
 /**
  * 演奏时的紧凑面板:只留读数和"结束演奏",不挡视野。
  * 比原来宽 70dp:四个 56dp 高的音色按钮一行约 472dp(Max 尺寸最窄 104dp 一个),两侧各留 20dp,再留一点余量;
  * 高 20dp:按钮之间的间隔。
  */
-private const val PLAY_HUD_WIDTH_DP = 440
-private const val PLAY_HUD_HEIGHT_DP = 360
+private const val PLAY_HUD_WIDTH_DP = 400
+private const val PLAY_HUD_HEIGHT_DP = 400
 
-/** 紧凑面板挂在左下角的视野里,别挡正前方的示波器。 */
-private val PLAY_HUD_POSITION = Vector3(-0.32f, 0.22f, -0.52f)
+/** 演奏模式两块面板:同一高度、同一距离,左右并排,上沿下沿对齐。 */
+private val PLAY_HUD_POSITION = Vector3(-0.46f, 0.62f, -0.60f)
 
 /**
  * 正前方的示波器:音高轨迹 + 波形 + 音量柱。
- * 别放太近:0.3 米内会占掉半个视野,1 米出头刚好能一眼看全。
+ * 别放太近:0.3 米内会占掉半个视野,0.6 米刚好能一眼看全。
  */
-private const val SCOPE_WIDTH_DP = 560
-private const val SCOPE_HEIGHT_DP = 330
-private val SCOPE_POSITION = Vector3(0f, 0.58f, -0.60f)
+private const val SCOPE_WIDTH_DP = 700
+private const val SCOPE_HEIGHT_DP = 400
+private val SCOPE_POSITION = Vector3(0.18f, 0.62f, -0.60f)
 
 /**
  * 演奏用的 Stage(Full Space)。

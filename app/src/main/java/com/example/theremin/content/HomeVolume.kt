@@ -47,8 +47,8 @@ private const val CONSOLE_EXTRA_YAW = 0.16f
  * 形成一个浅浅的弧形(cockpit),而不是并排贴在同一张平面上。
  * 位置是相对桌面中心的(米);朝向按"用户在两米外"来算,转多了会歪到读不了。
  */
-private val CONSOLE_POSITION = Vector3(-0.34f, 0.38f, 0.10f)
-private val ACTIONS_POSITION = Vector3(0.30f, 0.44f, -0.02f)
+private val CONSOLE_POSITION = Vector3(0f, 0.46f, -0.10f)
+private val ACTIONS_POSITION = Vector3(0f, 0.90f, -0.10f)
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
@@ -153,7 +153,6 @@ fun HomeVolume() {
                     PanelAttachment(
                         ThereminSession.SHARED_HUD_PANEL_ID,
                         CONSOLE_POSITION,
-                        // 比"严格朝向用户"多转一点,让两块面板围成一个浅弧形
                         yawFacingUser(CONSOLE_POSITION, SHARED_USER_DISTANCE_M) + CONSOLE_EXTRA_YAW,
                     ),
                     PanelAttachment(

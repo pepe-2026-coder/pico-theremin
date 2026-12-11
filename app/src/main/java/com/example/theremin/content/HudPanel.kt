@@ -83,6 +83,9 @@ private val GROUP_GAP = 24.dp
 /** 一行里放两个下拉框时,左侧标签的宽度(整行的标签放不下)。 */
 private val HALF_LABEL_WIDTH = 64.dp
 
+/** 两列读数之间的间距。 */
+private val READOUT_COLUMN_GAP = 40.dp
+
 /** 只读读数行之间的间距。 */
 private val READOUT_GAP = 4.dp
 
@@ -145,21 +148,34 @@ fun ConsolePanel() {
             )
         }
 
-        // 读数区:不可点,行距保持紧凑
+        // 读数区:不可点;两列排,面板矮一截,宽出来的地方用来放控件
         Spacer(Modifier.height(GROUP_GAP))
-        Column(verticalArrangement = Arrangement.spacedBy(READOUT_GAP)) {
-            Readout("固定振荡器 f₁", formatHz(telemetry?.fixedOscillatorHz))
-            Readout("可变振荡器 f₂", formatHz(telemetry?.variableOscillatorHz))
-            Readout("差频 Δf(音高)", beatText)
-            Readout(
-                "音高天线",
-                formatCapacitance(telemetry?.pitchCapacitancePF, telemetry?.pitchDistanceM),
-            )
-            Readout(
-                "音量天线",
-                formatGain(telemetry?.volumeGain, telemetry?.volumeCapacitancePF, telemetry?.volumeDistanceM),
-            )
-            Readout("音域", rangeText)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(READOUT_COLUMN_GAP),
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(READOUT_GAP),
+            ) {
+                Readout("固定振荡器 f₁", formatHz(telemetry?.fixedOscillatorHz))
+                Readout("可变振荡器 f₂", formatHz(telemetry?.variableOscillatorHz))
+                Readout("差频 Δf", beatText)
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(READOUT_GAP),
+            ) {
+                Readout(
+                    "音高天线",
+                    formatCapacitance(telemetry?.pitchCapacitancePF, telemetry?.pitchDistanceM),
+                )
+                Readout(
+                    "音量天线",
+                    formatGain(telemetry?.volumeGain, telemetry?.volumeCapacitancePF, telemetry?.volumeDistanceM),
+                )
+                Readout("音域", rangeText)
+            }
         }
 
         Spacer(Modifier.height(GROUP_GAP))
@@ -256,30 +272,34 @@ fun ActionsPanel() {
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Button(
-            onClick = {
-                scope.launch {
-                    if (stageOpen) {
-                        requestStop(navigator, scope)
-                    } else {
-                        // 演奏在 Stage 里的小桌上进行;窗口的最小化由 HomeVolume 在 Stage 打开后处理
-                        val result = navigator.openStage(ThereminSession.PLAY_STAGE_ID, StageStyle.Mixed)
-                        Log.i("Theremin", "openStage=$result")
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(CONTROL_GAP),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Button(
+                onClick = {
+                    scope.launch {
+                        if (stageOpen) {
+                            requestStop(navigator, scope)
+                        } else {
+                            // 演奏在 Stage 里的小桌上进行;窗口的最小化由 HomeVolume 在 Stage 打开后处理
+                            val result = navigator.openStage(ThereminSession.PLAY_STAGE_ID, StageStyle.Mixed)
+                            Log.i("Theremin", "openStage=$result")
+                        }
                     }
-                }
-            },
-            size = ButtonDefaults.Max,
-        ) {
-            Text(if (stageOpen) "结束演奏" else "开始演奏")
+                },
+                size = ButtonDefaults.Max,
+            ) {
+                Text(if (stageOpen) "结束演奏" else "开始演奏")
+            }
+            Button(
+                onClick = { Log.i("Theremin", "游戏模式还没做") },
+                size = ButtonDefaults.Max,
+            ) {
+                Text("游戏模式")
+            }
         }
-        Spacer(Modifier.height(CONTROL_GAP))
-        Button(
-            onClick = { Log.i("Theremin", "游戏模式还没做") },
-            size = ButtonDefaults.Max,
-        ) {
-            Text("游戏模式")
-        }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(10.dp))
         Text(
             "游戏模式开发中",
             style = PicoTheme.typography.bodyMedium,
