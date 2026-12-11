@@ -1,0 +1,491 @@
+package com.example.theremin.content
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.theremin.audio.NoteNames
+import com.example.theremin.game.GameDifficulty
+import com.example.theremin.game.GameHud
+import com.example.theremin.game.GameSession
+import com.pico.spatial.ui.design.Button
+import com.pico.spatial.ui.design.ButtonDefaults
+import com.pico.spatial.ui.design.PicoTheme
+import com.pico.spatial.ui.design.Text
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.ceil
+
+/** 面板高度(和演奏面板一样 400×400dp,真机上调排版就在这个尺寸里排)。 */
+internal const val GAME_PANEL_WIDTH_DP = 400
+internal const val GAME_PANEL_HEIGHT_DP = 400
+
+/** 主按钮 / 次按钮高度。 */
+private val GAME_PRIMARY_HEIGHT = 64.dp
+private val GAME_SECONDARY_HEIGHT = 48.dp
+private val DIFFICULTY_HEIGHT = 44.dp
+
+/**
+ * 游戏面板:准备 / 倒计时 / 演奏 / 结算四页,和演奏面板同一块位置、同一套控制台视觉。
+ *
+ * 面板只读 [GameHud] 快照,动作全部走回调 —— 状态机在 [GameSession] 里,
+ * 面板不自己算游戏进度。
+ */
+@Composable
+fun GamePanel(
+    hud: GameHud,
+    onStart: () -> Unit,
+    onRestart: () -> Unit,
+    onExit: () -> Unit,
+    onDifficulty: (GameDifficulty) -> Unit,
+) {
+    InstrumentTheme {
+        ConsolePanel(horizontal = 20.dp, top = 18.dp, bottom = 18.dp) {
+            when (hud.phase) {
+                GameSession.Phase.READY -> ReadyPage(hud, onStart, onExit, onDifficulty)
+                GameSession.Phase.COUNTDOWN -> CountdownPage(hud, onExit)
+                GameSession.Phase.PLAYING -> PlayingPage(hud, onRestart, onExit)
+                GameSession.Phase.FINISHED -> SummaryPage(hud, onRestart, onExit)
+            }
+        }
+    }
+}
+
+/** 准备页:曲目、难度、手势提示、开始。 */
+@Composable
+private fun ColumnScope.ReadyPage(
+    hud: GameHud,
+    onStart: () -> Unit,
+    onExit: () -> Unit,
+    onDifficulty: (GameDifficulty) -> Unit,
+) {
+    ConsoleHeader(
+        eyebrow = "ARCADE MODE",
+        title = "游戏模式",
+        trailing = { StatusPill(if (hud.playable) "准备" else "音域不足", live = false) },
+    )
+
+    Spacer(Modifier.height(10.dp))
+    MetricTile("曲目", hud.songTitle, Modifier.fillMaxWidth().height(52.dp))
+
+    Spacer(Modifier.height(10.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        GameDifficulty.entries.forEach { difficulty ->
+            DifficultyButton(
+                difficulty = difficulty,
+                selected = difficulty == hud.difficulty,
+                modifier = Modifier.weight(1f).height(DIFFICULTY_HEIGHT),
+                onClick = { onDifficulty(difficulty) },
+            )
+        }
+    }
+
+    Spacer(Modifier.height(10.dp))
+    Text(
+        text = "音符从远处滑到判定线,右手在标尺上对准目标环",
+        style = consoleCaptionStyle(),
+        color = ConsoleColor.dim,
+        maxLines = 2,
+    )
+    Text(
+        text = "只判音准 · 不判起音和节奏",
+        style = consoleCaptionStyle(),
+        color = ConsoleColor.muted,
+        maxLines = 1,
+    )
+    if (!hud.playable) {
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = "当前音域放不下这首曲子,去控制台的设置页把最低音 / 最高音放宽",
+            style = consoleCaptionStyle(),
+            color = ConsoleColor.danger,
+            maxLines = 2,
+        )
+    }
+
+    Spacer(Modifier.weight(1f))
+
+    Button(
+        onClick = onStart,
+        enabled = hud.playable,
+        modifier = Modifier.fillMaxWidth().height(GAME_PRIMARY_HEIGHT),
+        size = ButtonDefaults.Max,
+        shape = RoundedCornerShape(18.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = ConsoleColor.brass,
+            contentColor = ConsoleColor.onBrass,
+        ),
+        contentPadding = PaddingValues(horizontal = 20.dp),
+    ) {
+        Glyph(GlyphKind.Play, Modifier.size(14.dp), color = ConsoleColor.onBrass)
+        Spacer(Modifier.width(12.dp))
+        Text(
+            text = "开始",
+            style = PicoTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.5.sp),
+            color = ConsoleColor.onBrass,
+        )
+        Spacer(Modifier.weight(1f))
+        Text(
+            text = "3-2-1",
+            modifier = Modifier.clearAndSetSemantics { },
+            style = PicoTheme.typography.labelSmall.copy(letterSpacing = 2.sp),
+            color = ConsoleColor.onBrass.copy(alpha = 0.55f),
+        )
+    }
+    Spacer(Modifier.height(8.dp))
+    ExitButton(onExit, Modifier.fillMaxWidth().height(GAME_SECONDARY_HEIGHT))
+    Spacer(Modifier.height(8.dp))
+    FootHint(hud.hint.ifBlank { "结束后回到共享空间" })
+}
+
+/** 倒计时页:3-2-1,同时提示把手放到天线旁。 */
+@Composable
+private fun ColumnScope.CountdownPage(hud: GameHud, onExit: () -> Unit) {
+    ConsoleHeader(
+        eyebrow = "ARCADE MODE",
+        title = "准备",
+        trailing = { StatusPill("3-2-1", live = true) },
+    )
+    Spacer(Modifier.weight(1f))
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            text = ceil(hud.countdown).toInt().coerceAtLeast(1).toString(),
+            style = PicoTheme.typography.displayMedium.copy(
+                fontSize = 84.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.sp,
+            ),
+            color = ConsoleColor.brassBright,
+            maxLines = 1,
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = "右手放到音高天线旁 · 左手抬离音量环",
+            style = consoleCaptionStyle(),
+            color = ConsoleColor.dim,
+            maxLines = 2,
+        )
+    }
+    Spacer(Modifier.weight(1f))
+    ExitButton(onExit, Modifier.fillMaxWidth().height(GAME_SECONDARY_HEIGHT))
+    Spacer(Modifier.height(8.dp))
+    FootHint(hud.hint)
+}
+
+/** 演奏页:目标音、音分偏差、得分、连击、进度。 */
+@Composable
+private fun ColumnScope.PlayingPage(hud: GameHud, onRestart: () -> Unit, onExit: () -> Unit) {
+    val cents = hud.currentCents
+    val centsColor = when {
+        cents == null -> ConsoleColor.dim
+        abs(cents) <= hud.difficulty.perfectCents -> ConsoleColor.lamp
+        abs(cents) <= hud.difficulty.goodCents -> ConsoleColor.brassBright
+        else -> ConsoleColor.danger
+    }
+    ConsoleHeader(
+        eyebrow = "ARCADE MODE",
+        title = "演奏中",
+        trailing = { StatusPill(if (hud.combo > 0) "${hud.combo} COMBO" else "待命", live = hud.combo > 0) },
+    )
+
+    Spacer(Modifier.height(8.dp))
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(92.dp)
+            .background(
+                Brush.verticalGradient(listOf(ConsoleColor.surfaceRaised, ConsoleColor.surface)),
+                RoundedCornerShape(16.dp),
+            )
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Eyebrow("TARGET NOTE", color = ConsoleColor.muted)
+            Spacer(Modifier.height(2.dp))
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(
+                    text = noteName(hud.currentTargetMidi),
+                    style = PicoTheme.typography.displayMedium.copy(
+                        fontSize = 40.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.sp,
+                    ),
+                    color = if (hud.currentTargetMidi != null) ConsoleColor.ivory else ConsoleColor.faint,
+                    maxLines = 1,
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = cents?.let { String.format(Locale.US, "%+.0f¢", it) } ?: "—",
+                    style = PicoTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = centsColor,
+                    maxLines = 1,
+                )
+            }
+            Text(
+                text = directionText(cents, hud.difficulty),
+                style = consoleCaptionStyle(),
+                color = centsColor,
+                maxLines = 1,
+            )
+        }
+        Column(Modifier.width(104.dp), horizontalAlignment = Alignment.End) {
+            Eyebrow("SCORE", color = ConsoleColor.muted)
+            Text(
+                text = hud.score.toString(),
+                style = PicoTheme.typography.displaySmall.copy(
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFeatureSettings = "tnum",
+                ),
+                color = ConsoleColor.ivory,
+                maxLines = 1,
+            )
+        }
+    }
+
+    Spacer(Modifier.height(8.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        MetricTile("下一个", noteName(hud.nextTargetMidi), Modifier.weight(1f).height(48.dp))
+        MetricTile("连击", hud.combo.toString(), Modifier.weight(0.6f).height(48.dp))
+    }
+
+    Spacer(Modifier.height(10.dp))
+    ProgressBar(hud.progress, Modifier.fillMaxWidth().height(6.dp))
+    Spacer(Modifier.height(4.dp))
+    Row(Modifier.fillMaxWidth()) {
+        Eyebrow("PROGRESS", color = ConsoleColor.muted)
+        Spacer(Modifier.weight(1f))
+        Text(
+            text = String.format(Locale.US, "%.0f%%", hud.progress * 100f),
+            style = PicoTheme.typography.labelSmall.copy(letterSpacing = 0.4.sp),
+            color = ConsoleColor.muted,
+            maxLines = 1,
+        )
+    }
+
+    Spacer(Modifier.weight(1f))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(
+            onClick = onRestart,
+            modifier = Modifier.weight(0.85f).height(GAME_SECONDARY_HEIGHT),
+            size = ButtonDefaults.Max,
+            shape = RoundedCornerShape(14.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = ConsoleColor.surface,
+                contentColor = ConsoleColor.ivory,
+            ),
+            contentPadding = PaddingValues(horizontal = 14.dp),
+        ) {
+            Text(
+                text = "重来",
+                style = PicoTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = ConsoleColor.ivory,
+            )
+        }
+        ExitButton(onExit, Modifier.weight(1.15f).height(GAME_SECONDARY_HEIGHT))
+    }
+    Spacer(Modifier.height(8.dp))
+    FootHint(hud.hint.ifBlank { "${hud.difficulty.label} · 只判音准" })
+}
+
+/** 结算页:评级、得分、完美/良好/失误、连击和平均偏差,可再来一次。 */
+@Composable
+private fun ColumnScope.SummaryPage(hud: GameHud, onRestart: () -> Unit, onExit: () -> Unit) {
+    val summary = hud.summary
+    ConsoleHeader(
+        eyebrow = "RESULT",
+        title = "本曲结束",
+        trailing = {
+            if (summary != null) StatusPill("评级 ${summary.rank}", live = summary.hitRatio >= 0.75f)
+        },
+    )
+
+    Spacer(Modifier.height(8.dp))
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+        Text(
+            text = summary?.rank ?: "-",
+            style = PicoTheme.typography.displaySmall.copy(
+                fontSize = 56.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.sp,
+            ),
+            color = ConsoleColor.brassBright,
+            maxLines = 1,
+        )
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Eyebrow("FINAL SCORE", color = ConsoleColor.muted)
+            Text(
+                text = (summary?.score ?: 0).toString(),
+                style = PicoTheme.typography.displaySmall.copy(
+                    fontSize = 34.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFeatureSettings = "tnum",
+                ),
+                color = ConsoleColor.ivory,
+                maxLines = 1,
+            )
+        }
+    }
+
+    Spacer(Modifier.height(10.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        MetricTile("完美", (summary?.perfect ?: 0).toString(), Modifier.weight(1f).height(48.dp))
+        MetricTile("良好", (summary?.good ?: 0).toString(), Modifier.weight(1f).height(48.dp))
+        MetricTile("失误", (summary?.miss ?: 0).toString(), Modifier.weight(1f).height(48.dp))
+    }
+    Spacer(Modifier.height(8.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        MetricTile("最大连击", (summary?.maxCombo ?: 0).toString(), Modifier.weight(1f).height(48.dp))
+        MetricTile("平均偏差", meanCentsText(summary?.meanAbsCents), Modifier.weight(1f).height(48.dp))
+    }
+
+    Spacer(Modifier.weight(1f))
+    Button(
+        onClick = onRestart,
+        modifier = Modifier.fillMaxWidth().height(GAME_PRIMARY_HEIGHT),
+        size = ButtonDefaults.Max,
+        shape = RoundedCornerShape(18.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = ConsoleColor.brass,
+            contentColor = ConsoleColor.onBrass,
+        ),
+        contentPadding = PaddingValues(horizontal = 20.dp),
+    ) {
+        Glyph(GlyphKind.Play, Modifier.size(14.dp), color = ConsoleColor.onBrass)
+        Spacer(Modifier.width(12.dp))
+        Text(
+            text = "再来一次",
+            style = PicoTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.5.sp),
+            color = ConsoleColor.onBrass,
+        )
+    }
+    Spacer(Modifier.height(8.dp))
+    ExitButton(onExit, Modifier.fillMaxWidth().height(GAME_SECONDARY_HEIGHT))
+    Spacer(Modifier.height(8.dp))
+    FootHint(hud.hint.ifBlank { "${hud.difficulty.label} · 只判音准" })
+}
+
+@Composable
+private fun DifficultyButton(
+    difficulty: GameDifficulty,
+    selected: Boolean,
+    modifier: Modifier,
+    onClick: () -> Unit,
+) {
+    Button(
+        onClick = onClick,
+        modifier = modifier,
+        size = ButtonDefaults.Max,
+        shape = RoundedCornerShape(13.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = if (selected) ConsoleColor.brass else ConsoleColor.surface,
+            contentColor = if (selected) ConsoleColor.onBrass else ConsoleColor.ivory,
+        ),
+        contentPadding = PaddingValues(horizontal = 6.dp),
+    ) {
+        Text(
+            text = difficulty.label,
+            style = PicoTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = if (selected) ConsoleColor.onBrass else ConsoleColor.ivory,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun ExitButton(onClick: () -> Unit, modifier: Modifier) {
+    Button(
+        onClick = onClick,
+        modifier = modifier,
+        size = ButtonDefaults.Max,
+        shape = RoundedCornerShape(14.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = ConsoleColor.dangerSurface,
+            contentColor = ConsoleColor.danger,
+        ),
+        contentPadding = PaddingValues(horizontal = 16.dp),
+    ) {
+        Glyph(GlyphKind.Power, Modifier.size(14.dp), color = ConsoleColor.danger)
+        Spacer(Modifier.width(10.dp))
+        Text(
+            text = "结束游戏",
+            style = PicoTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = ConsoleColor.danger,
+        )
+    }
+}
+
+/** 底部一行小字提示。 */
+@Composable
+private fun FootHint(text: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth().height(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Lamp(on = true, diameter = 6.dp)
+        Spacer(Modifier.width(7.dp))
+        Text(
+            text = text,
+            style = PicoTheme.typography.labelSmall.copy(letterSpacing = 0.2.sp, fontSize = 12.sp),
+            color = ConsoleColor.muted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** 进度条:黄铜到亮黄铜的渐变。 */
+@Composable
+private fun ProgressBar(progress: Float, modifier: Modifier) {
+    Canvas(modifier) {
+        val radius = CornerRadius(size.height / 2f)
+        drawRoundRect(Color.White.copy(alpha = 0.08f), size = size, cornerRadius = radius)
+        val filled = size.width * progress.coerceIn(0f, 1f)
+        if (filled > 1f) {
+            drawRoundRect(
+                brush = Brush.horizontalGradient(listOf(ConsoleColor.brass, ConsoleColor.brassBright)),
+                size = Size(filled, size.height),
+                cornerRadius = radius,
+            )
+        }
+    }
+}
+
+private fun noteName(midi: Int?): String = midi?.let { NoteNames.nameOf(it) } ?: "—"
+
+private fun meanCentsText(cents: Float?): String =
+    if (cents == null || cents.isNaN()) "—" else String.format(Locale.US, "±%.0f¢", cents)
+
+private fun directionText(cents: Float?, difficulty: GameDifficulty): String = when {
+    cents == null -> "等待手部信号"
+    abs(cents) <= difficulty.perfectCents -> "音准很好"
+    cents > 0f -> "偏高 · 远离天线"
+    else -> "偏低 · 靠近天线"
+}
