@@ -1,6 +1,7 @@
 package com.example.theremin.content
 
 import android.util.Log
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -22,6 +24,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.theremin.audio.NoteNames
@@ -106,23 +112,57 @@ private val VALUE_WIDTH = 96.dp
 private const val SWITCH_SCALE = 1.5f
 private val SWITCH_SCALE_PADDING = 10.dp
 
+// ───── 面板的视觉基调 ─────
+// 参照对象本身:1920 年代的电子乐器 —— 胡桃木机箱、黄铜、象牙色刻度盘。
+// 所以面板是暖象牙纸面 + 一圈黄铜细线,字用近黑的墨色,状态灯用机箱上那颗绿色指示灯的颜色。
+// 所有按钮仍是主题里的深色胶囊,像盖在纸面上的印章,不再额外加装饰。
+
+/** 墨色:面板上的主要文字。 */
+private val INK = Color(0xFF1C1913)
+
+/** 墨色的浅调:次要说明。 */
+private val INK_DIM = Color(0xFF6E6452)
+
+/** 面板底色:暖象牙,比主题的灰白纸更接近乐器上的刻度盘。 */
+private val PANEL_FACE = Color(0xFFF1EADB)
+
+/** 黄铜细线:只画一圈内框和分隔线,不做圆角卡片。 */
+private val PANEL_RULE = Color(0xFFC2A05A)
+
+/** 状态灯的绿色,取自机箱上的电源指示灯。 */
+private val PANEL_LAMP = Color(0xFF4F7A46)
+
+/** 内框离面板边缘的距离(px)和线宽(px)。 */
+private const val PANEL_INSET = 14f
+private const val PANEL_LINE = 1.6f
+
 /**
  * 共享空间的面板,分两页:
  *
- *  - 主界面:两个模式按钮(开始演奏 / 游戏模式)、一个"设置"入口,
- *    最下面是演示曲目的下拉框和演示开关 —— 常用的东西一屏之内全在;
- *  - 设置页:读数、音域、两个调音滑块、静音,点"返回"回到主界面。
+ *  - 主界面:两个模式按钮、一个"设置"入口,最下面是演示曲目的下拉框和演示开关;
+ *  - 设置页:读数、音域、两个调音滑块,点"返回"回到主界面。
  *
- * 做成两页而不是把十几个控件堆在一起:站在两米外看窗口,控件越多越难点。
+ * 底色和黄铜细线是自己画的,不复用 `backgroundMaterial()`,免得又变成一张通用卡片。
  */
 @Composable
 fun HudPanel() {
     var settings by remember { mutableStateOf(false) }
-    Column(modifier = Modifier.fillMaxSize().backgroundMaterial().padding(PANEL_PADDING)) {
-        if (settings) {
-            SettingsPage(onBack = { settings = false })
-        } else {
-            MainPage(onSettings = { settings = true })
+    Box(modifier = Modifier.fillMaxSize()) {
+        Canvas(modifier = Modifier.matchParentSize()) {
+            drawRect(PANEL_FACE)
+            drawRect(
+                color = PANEL_RULE,
+                topLeft = Offset(PANEL_INSET, PANEL_INSET),
+                size = Size(size.width - PANEL_INSET * 2f, size.height - PANEL_INSET * 2f),
+                style = Stroke(width = PANEL_LINE),
+            )
+        }
+        Column(modifier = Modifier.fillMaxSize().padding(PANEL_PADDING)) {
+            if (settings) {
+                SettingsPage(onBack = { settings = false })
+            } else {
+                MainPage(onSettings = { settings = true })
+            }
         }
     }
 }
@@ -134,87 +174,101 @@ private fun MainPage(onSettings: () -> Unit) {
     val demo = ThereminSession.demoEnabled.value
     val navigator = LocalSpatialNavigator.current
     val scope = rememberCoroutineScope()
-    val spaceText = if (stageOpen) "演奏中" else "共享空间"
 
     Column(modifier = Modifier.fillMaxSize()) {
-        Text(
-            "特雷门琴",
-            style = PicoTheme.typography.headlineSmall,
-            color = PicoTheme.colorScheme.labelPrimary,
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            "$spaceText · 手:${ThereminSession.handSource.value} · ${ThereminSession.trackingStatus.value}",
-            style = PicoTheme.typography.bodyMedium,
-            color = PicoTheme.colorScheme.labelSecondary,
-        )
-
-        Spacer(Modifier.height(24.dp))
-
-        // 两个模式按钮并排
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(CONTROL_GAP),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                Button(
-                    onClick = {
-                        scope.launch {
-                            if (stageOpen) {
-                                requestStop(navigator, scope)
-                            } else {
-                                // 演奏在 Stage 里的小桌上进行;窗口的最小化由 HomeVolume 在 Stage 打开后处理
-                                val result = navigator.openStage(ThereminSession.PLAY_STAGE_ID, StageStyle.Mixed)
-                                Log.i("Theremin", "openStage=$result")
-                            }
-                        }
-                    },
-                    size = ButtonDefaults.Max,
-                ) {
-                    Text(if (stageOpen) "结束演奏" else "开始演奏")
-                }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "特雷门琴",
+                style = PicoTheme.typography.headlineSmall,
+                color = INK,
+            )
+            Spacer(Modifier.weight(1f))
+            // 状态灯:演示开着就亮
+            Canvas(modifier = Modifier.size(10.dp)) {
+                drawCircle(color = if (demo) PANEL_LAMP else INK_DIM.copy(alpha = 0.35f))
             }
-            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                Button(
-                    onClick = { Log.i("Theremin", "游戏模式还没做") },
-                    size = ButtonDefaults.Max,
-                ) {
-                    Text("游戏模式")
-                }
-            }
+            Spacer(Modifier.width(8.dp))
+            Text(
+                if (demo) "演示中" else "演示已关",
+                style = PicoTheme.typography.bodyMedium,
+                color = if (demo) PANEL_LAMP else INK_DIM,
+            )
         }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            if (stageOpen) "演奏中" else "共享空间",
+            style = PicoTheme.typography.bodyMedium,
+            color = INK_DIM,
+        )
 
-        Spacer(Modifier.height(12.dp))
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            Button(onClick = onSettings, size = ButtonDefaults.Max) {
-                Text("设置")
-            }
+        Spacer(Modifier.weight(1f))
+
+        Button(
+            onClick = {
+                scope.launch {
+                    if (stageOpen) {
+                        requestStop(navigator, scope)
+                    } else {
+                        // 演奏在 Stage 里的小桌上进行;窗口的最小化由 HomeVolume 在 Stage 打开后处理
+                        val result = navigator.openStage(ThereminSession.PLAY_STAGE_ID, StageStyle.Mixed)
+                        Log.i("Theremin", "openStage=$result")
+                    }
+                }
+            },
+            size = ButtonDefaults.Max,
+        ) {
+            Text(if (stageOpen) "结束演奏" else "开始演奏")
+        }
+        Spacer(Modifier.height(10.dp))
+        // 次要操作换成浅色开关按钮,和上面那颗实心的"开始演奏"拉开层次
+        ToggleButton(
+            checked = false,
+            onCheckedChange = { Log.i("Theremin", "游戏模式还没做") },
+            size = ToggleButtonDefaults.Max,
+        ) {
+            Text("游戏模式")
+        }
+        Spacer(Modifier.height(10.dp))
+        ToggleButton(
+            checked = false,
+            onCheckedChange = { onSettings() },
+            size = ToggleButtonDefaults.Max,
+        ) {
+            Text("设置")
         }
 
         Spacer(Modifier.weight(1f))
 
-        // 最下面:演示曲目 + 演示开关
+        // 黄铜分隔线:把"演奏"和"演示"两件事分开
+        Canvas(modifier = Modifier.fillMaxWidth().height(1.dp)) {
+            drawRect(color = PANEL_RULE.copy(alpha = 0.55f))
+        }
+        Spacer(Modifier.height(12.dp))
+
         Text(
             "演示曲目",
             style = PicoTheme.typography.bodyMedium,
-            color = PicoTheme.colorScheme.labelSecondary,
+            color = INK_DIM,
         )
+        Spacer(Modifier.height(6.dp))
+        SongDropdown()
         Spacer(Modifier.height(6.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(LABEL_GAP),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.weight(1f)) {
-                SongDropdown()
-            }
-            SwitchControl("演示", demo) { ThereminSession.demoEnabled.value = it }
+            Text(
+                "演示",
+                style = PicoTheme.typography.bodyMedium,
+                color = INK_DIM,
+            )
+            Spacer(Modifier.weight(1f))
+            SwitchControl("", demo) { ThereminSession.demoEnabled.value = it }
         }
     }
 }
 
-/** 设置页:读数、音域、调音滑块、静音。 */
+/** 设置页:读数、音域、调音滑块。 */
 @Composable
 private fun SettingsPage(onBack: () -> Unit) {
     val telemetry = ThereminSession.telemetry.value
@@ -226,7 +280,7 @@ private fun SettingsPage(onBack: () -> Unit) {
         "—"
     } else {
         String.format(Locale.US, "%.1f Hz", telemetry.beatHz) +
-            (note?.let { String.format(Locale.US, " · %s%d %+d¢", it.name, it.octave, it.cents) } ?: "")
+            (note?.let { String.format(Locale.US, " %s%d %+d¢", it.name, it.octave, it.cents) } ?: "")
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -234,16 +288,20 @@ private fun SettingsPage(onBack: () -> Unit) {
             Button(onClick = onBack, size = ButtonDefaults.Max) {
                 Text("返回")
             }
-            Spacer(Modifier.width(16.dp))
+            Spacer(Modifier.width(14.dp))
             Text(
                 "设置",
                 style = PicoTheme.typography.titleLarge,
-                color = PicoTheme.colorScheme.labelPrimary,
+                color = INK,
             )
         }
 
-        // 读数两列排,面板矮一截
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(10.dp))
+        Canvas(modifier = Modifier.fillMaxWidth().height(1.dp)) {
+            drawRect(color = PANEL_RULE.copy(alpha = 0.55f))
+        }
+        Spacer(Modifier.height(10.dp))
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(READOUT_COLUMN_GAP),
@@ -252,8 +310,8 @@ private fun SettingsPage(onBack: () -> Unit) {
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(READOUT_GAP),
             ) {
-                Readout("固定振荡器 f₁", formatHz(telemetry?.fixedOscillatorHz))
-                Readout("可变振荡器 f₂", formatHz(telemetry?.variableOscillatorHz))
+                Readout("固定 f₁", formatHz(telemetry?.fixedOscillatorHz))
+                Readout("可变 f₂", formatHz(telemetry?.variableOscillatorHz))
                 Readout("差频 Δf", beatText)
             }
             Column(
@@ -317,7 +375,6 @@ private fun SettingsPage(onBack: () -> Unit) {
             range = 0f..3f,
             valueText = String.format(Locale.US, "%.1f", ThereminSession.brightness.value),
         ) { ThereminSession.brightness.value = it }
-
     }
 }
 
