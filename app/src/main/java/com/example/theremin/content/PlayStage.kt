@@ -137,6 +137,7 @@ fun PlayStage() {
             PlayPlacement.saveVirtualEnvironment(ThereminSession.virtualEnvironment.value)
             PlayPlacement.savePitchControlMode(ThereminSession.pitchControlMode.value)
             PlayPlacement.savePitchSnap(ThereminSession.pitchSnap.value)
+            PlayPlacement.saveSession()
             ThereminSession.playRefs?.root?.destroy()
             ThereminSession.playRefs = null
             // 离开 Stage:游戏模式、快照和标记一起清掉,下次进控制台重新选
@@ -164,10 +165,19 @@ fun PlayStage() {
                             onStart = { ThereminSession.gameCommand = GameCommand.Start },
                             onRestart = { ThereminSession.gameCommand = GameCommand.Restart },
                             onExit = { ThereminSession.stopRequested.value = true },
-                            onDifficulty = { ThereminSession.gameCommand = GameCommand.SetDifficulty(it) },
-                            onPlayMode = { ThereminSession.gamePlayMode.value = it },
+                            onDifficulty = {
+                                ThereminSession.gameCommand = GameCommand.SetDifficulty(it)
+                                PlayPlacement.saveSession()
+                            },
+                            onPlayMode = {
+                                ThereminSession.gamePlayMode.value = it
+                                PlayPlacement.saveSession()
+                            },
                             // 曲目和自由演奏共用同一个选择:GameSystem 下一帧就按新曲子重建这一局
-                            onSongSelected = { ThereminSession.songId.value = it },
+                            onSongSelected = {
+                                ThereminSession.songId.value = it
+                                PlayPlacement.saveSession()
+                            },
                             onAdjustStart = { ThereminSession.gameAdjusting.value = true },
                             onAdjustDone = { ThereminSession.gameAdjusting.value = false },
                         )

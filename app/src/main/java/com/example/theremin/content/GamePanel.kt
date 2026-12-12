@@ -1113,7 +1113,10 @@ private fun ColumnScope.AdjustSettingsPage(onBack: () -> Unit) {
         title = "音高标尺",
         description = "右手连线上标出每个标准音的位置,按音级配色",
         checked = ThereminSession.pitchRuler.value,
-    ) { ThereminSession.pitchRuler.value = it }
+    ) {
+        ThereminSession.pitchRuler.value = it
+        PlayPlacement.saveSession()
+    }
     SwitchRow(
         title = "减少震动 / 闪光",
         description = "怕晕或怕闪时用:跑道抖动、闪光和粒子减半",
@@ -1149,6 +1152,7 @@ private fun ColumnScope.AdjustSettingsPage(onBack: () -> Unit) {
             val (low, high) = PitchRange.clampLow(value, ThereminSession.highMidi.value)
             ThereminSession.lowMidi.value = low
             ThereminSession.highMidi.value = high
+            PlayPlacement.saveSession()
         }
         NoteField(
             label = "最高音",
@@ -1160,6 +1164,7 @@ private fun ColumnScope.AdjustSettingsPage(onBack: () -> Unit) {
             val (low, high) = PitchRange.clampHigh(ThereminSession.lowMidi.value, value)
             ThereminSession.lowMidi.value = low
             ThereminSession.highMidi.value = high
+            PlayPlacement.saveSession()
         }
     }
     Spacer(Modifier.height(4.dp))

@@ -5,8 +5,11 @@ import android.content.SharedPreferences
 import android.util.Log
 import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.ecs.TransformComponent
+import com.example.theremin.audio.PitchRange
 import com.example.theremin.engine.PitchControlMode
 import com.example.theremin.engine.ThereminLayout
+import com.example.theremin.game.GameDifficulty
+import com.example.theremin.game.GamePlayMode
 import com.pico.spatial.core.math.EulerAngles
 import com.pico.spatial.core.math.Quat
 import kotlin.math.PI
@@ -121,6 +124,19 @@ object PlayPlacement {
     /** 音高吸附(打开后音高吸到最近的半音)。 */
     private const val KEY_PITCH_SNAP = "pitchSnap"
 
+    // ───── 会话设置 ─────
+    // 这些是"用户改过就该记住"的设置。以前音域、曲目、线性度、明亮度、音高标尺、自动演示、
+    // 游戏难度和演奏模式全都只在进程内,重启就回默认 —— 用户会以为"设置没保存",反复重调。
+    private const val KEY_LOW_MIDI = "lowMidi"
+    private const val KEY_HIGH_MIDI = "highMidi"
+    private const val KEY_SOFTENING = "softening"
+    private const val KEY_BRIGHTNESS = "brightness"
+    private const val KEY_PITCH_RULER = "pitchRuler"
+    private const val KEY_DEMO_ENABLED = "demoEnabled"
+    private const val KEY_SONG_ID = "songId"
+    private const val KEY_GAME_DIFFICULTY = "gameDifficulty"
+    private const val KEY_GAME_PLAY_MODE = "gamePlayMode"
+
     /** 旧记录的键:yaw 当时把 SDK 的度数直接当弧度用了,朝向不可信,只拿回位置和高度。 */
     private const val KEY_TABLE_POSE_LEGACY = "playTablePose"
 
@@ -212,6 +228,54 @@ object PlayPlacement {
             return
         }
         prefs.edit().putString(KEY_TABLE_POSE, formatTablePose(pose.sanitized())).apply()
+    }
+
+    /**
+     * 启动时把上次的设置恢复进 [ThereminSession];没有记录或者值不合法就用当前默认。
+     *
+     * 和桌子位姿/宽度/环境这些"场景设置"分开存,但都在同一个 `theremin` SharedPreferences 里。
+     * 音域用 [PitchRange.clampLow] 校一遍:手改过的值、旧版本写坏的值都不会把琴顶到音域外。
+     */
+    fun restoreSession() {
+        val p = prefs() ?: return
+        val (low, high) = PitchRange.clampLow(
+            p.getInt(KEY_LOW_MIDI, ThereminSession.lowMidi.value),
+            p.getInt(KEY_HIGH_MIDI, ThereminSession.highMidi.value),
+        )
+        ThereminSession.lowMidi.value = low
+        ThereminSession.highMidi.value = high
+        ThereminSession.softening.value =
+            p.getFloat(KEY_SOFTENING, ThereminSession.softening.value).coerceIn(0f, 0.15f)
+        ThereminSession.brightness.value =
+            p.getFloat(KEY_BRIGHTNESS, ThereminSession.brightness.value).coerceIn(0f, 3f)
+        ThereminSession.pitchRuler.value = p.getBoolean(KEY_PITCH_RULER, ThereminSession.pitchRuler.value)
+        ThereminSession.demoEnabled.value = p.getBoolean(KEY_DEMO_ENABLED, ThereminSession.demoEnabled.value)
+        p.getString(KEY_SONG_ID, null)?.let { ThereminSession.songId.value = it }
+        p.getString(KEY_GAME_DIFFICULTY, null)
+            ?.let { raw -> GameDifficulty.entries.firstOrNull { it.name == raw } }
+            ?.let { ThereminSession.gameDifficulty.value = it }
+        p.getString(KEY_GAME_PLAY_MODE, null)
+            ?.let { raw -> GamePlayMode.entries.firstOrNull { it.name == raw } }
+            ?.let { ThereminSession.gamePlayMode.value = it }
+    }
+
+    /**
+     * 把当前的会话设置写回 SharedPreferences。
+     *
+     * 调用点:改设置时立刻存一份(音域/曲目/开关/难度/模式),离开 Stage 和窗口销毁时再兜底存一次。
+     */
+    fun saveSession() {
+        prefs()?.edit()
+            ?.putInt(KEY_LOW_MIDI, ThereminSession.lowMidi.value)
+            ?.putInt(KEY_HIGH_MIDI, ThereminSession.highMidi.value)
+            ?.putFloat(KEY_SOFTENING, ThereminSession.softening.value)
+            ?.putFloat(KEY_BRIGHTNESS, ThereminSession.brightness.value)
+            ?.putBoolean(KEY_PITCH_RULER, ThereminSession.pitchRuler.value)
+            ?.putBoolean(KEY_DEMO_ENABLED, ThereminSession.demoEnabled.value)
+            ?.putString(KEY_SONG_ID, ThereminSession.songId.value)
+            ?.putString(KEY_GAME_DIFFICULTY, ThereminSession.gameDifficulty.value.name)
+            ?.putString(KEY_GAME_PLAY_MODE, ThereminSession.gamePlayMode.value.name)
+            ?.apply()
     }
 
     /** 把场景里这张桌子现在的实际变换记下来(抓完桌、结束演奏时调用)。 */

@@ -61,6 +61,7 @@ import com.pico.spatial.ui.design.menu.Menu
 import com.pico.spatial.ui.design.menu.MenuItem
 import com.pico.spatial.ui.design.menu.MenuItemDefaults
 import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
+import com.pico.spatial.ui.platform.containers.OpenStageResult
 import com.pico.spatial.ui.platform.containers.SpatialNavigator
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
@@ -141,6 +142,15 @@ private fun MainPage(onSettings: () -> Unit) {
     // 自动演示的曲子如果放不进当前音域,演示其实一声不响;状态灯不能还写"演示中"
     val demoPlayable = SongLibrary.select(ThereminSession.songs.value, ThereminSession.songId.value)
         ?.transposition(ThereminSession.lowMidi.value, ThereminSession.highMidi.value) != null
+    // 点「开始演奏」到 Stage 真正打开之间有 0.4~0.6 秒搭场景(冷启动更久),期间按钮要给反馈:
+    // 以前点了什么都不变,用户会以为没点中而反复点,甚至发起两次 openStage。
+    var opening by remember { mutableStateOf(false) }
+    LaunchedEffect(opening) {
+        if (opening) {
+            delay(3000)
+            opening = false
+        }
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         ConsoleHeader(
@@ -169,12 +179,16 @@ private fun MainPage(onSettings: () -> Unit) {
                     if (stageOpen) {
                         requestStop(navigator, scope)
                     } else {
+                        opening = true
                         ThereminSession.gameMode.value = false
                         val result = navigator.openStage(ThereminSession.PLAY_STAGE_ID, PLAY_STAGE_STYLE)
                         Log.i("Theremin", "openStage=$result")
+                        // 只有真正打开了(stageOpen 会随生命周期置位)才保持"正在进入"的文案
+                        if (result !is OpenStageResult.Allowed) opening = false
                     }
                 }
             },
+            enabled = !opening,
             modifier = Modifier.fillMaxWidth().height(PRIMARY_HEIGHT),
             size = ButtonDefaults.Max,
             shape = RoundedCornerShape(20.dp),
@@ -187,14 +201,18 @@ private fun MainPage(onSettings: () -> Unit) {
             Glyph(GlyphKind.Play, Modifier.size(15.dp), color = ConsoleColor.onBrass)
             Spacer(Modifier.width(14.dp))
             Text(
-                text = if (stageOpen) "结束演奏" else "开始演奏",
+                text = when {
+                    opening -> "正在进入演奏空间…"
+                    stageOpen -> "结束演奏"
+                    else -> "开始演奏"
+                },
                 style = PicoTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp),
                 color = ConsoleColor.onBrass,
             )
             Spacer(Modifier.weight(1f))
             // 这两个只是装饰,不要混进按钮的无障碍名字里(否则会读成"开始演奏 FULL SPACE")
             Text(
-                text = if (stageOpen) "EXIT" else "FULL SPACE",
+                text = if (opening) "LOADING" else if (stageOpen) "EXIT" else "FULL SPACE",
                 modifier = Modifier.clearAndSetSemantics { },
                 style = PicoTheme.typography.labelSmall.copy(letterSpacing = 2.sp),
                 color = ConsoleColor.onBrass.copy(alpha = 0.52f),
@@ -217,13 +235,15 @@ private fun MainPage(onSettings: () -> Unit) {
             ClickableSurface(
                 onClick = {
                     scope.launch {
-                        if (stageOpen) return@launch
+                        if (stageOpen || opening) return@launch
+                        opening = true
                         ThereminSession.gameMode.value = true
                         val result = navigator.openStage(ThereminSession.PLAY_STAGE_ID, PLAY_STAGE_STYLE)
                         Log.i("Theremin", "openStage(game)=$result")
+                        if (result !is OpenStageResult.Allowed) opening = false
                     }
                 },
-                enabled = !stageOpen,
+                enabled = !stageOpen && !opening,
                 modifier = Modifier.weight(1f).height(SECONDARY_HEIGHT),
             ) {
                 // 两行:标题 + 一句副标题。副标题必须换行 —— 之前和标题挤在同一行,
@@ -308,7 +328,10 @@ private fun MainPage(onSettings: () -> Unit) {
         Spacer(Modifier.height(8.dp))
         SongCard()
         Spacer(Modifier.height(10.dp))
-        DemoSwitchRow(demo = demo) { ThereminSession.demoEnabled.value = it }
+        DemoSwitchRow(demo = demo) {
+            ThereminSession.demoEnabled.value = it
+            PlayPlacement.saveSession()
+        }
 
         Spacer(Modifier.height(12.dp))
         Row(
@@ -524,6 +547,7 @@ private fun SettingsPage(onBack: () -> Unit) {
                 val (low, high) = PitchRange.clampLow(value, before)
                 ThereminSession.lowMidi.value = low
                 ThereminSession.highMidi.value = high
+                PlayPlacement.saveSession()
                 if (high != before) {
                     rangeNotice = "最高音已自动调到 ${NoteNames.nameOf(high)}(音域至少隔一个八度)"
                 }
@@ -538,6 +562,7 @@ private fun SettingsPage(onBack: () -> Unit) {
                 val (low, high) = PitchRange.clampHigh(before, value)
                 ThereminSession.lowMidi.value = low
                 ThereminSession.highMidi.value = high
+                PlayPlacement.saveSession()
                 if (low != before) {
                     rangeNotice = "最低音已自动调到 ${NoteNames.nameOf(low)}(音域至少隔一个八度)"
                 }
@@ -937,7 +962,10 @@ private fun PlaySettingsPage(onBack: () -> Unit) {
             title = "音高标尺",
             description = "右手连线上标出每个标准音的位置,按音级配色",
             checked = ThereminSession.pitchRuler.value,
-        ) { ThereminSession.pitchRuler.value = it }
+        ) {
+            ThereminSession.pitchRuler.value = it
+            PlayPlacement.saveSession()
+        }
         // 虚拟环境只有开/关两档。系统 Progressive 沉浸度会把琴和面板一起淡掉,
         // 所以改由应用自己切:这里只显示/隐藏剧院(见 TheaterScene.setVisible),琴和面板不参与。
         SwitchRow(
@@ -1291,6 +1319,8 @@ private fun SongCard() {
                         ),
                         onClick = {
                             ThereminSession.songId.value = song.id
+                            // 选曲即时记住:下次启动直接是这一首
+                            PlayPlacement.saveSession()
                             open = false
                         },
                     )
