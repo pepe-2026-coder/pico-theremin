@@ -123,7 +123,12 @@ fun PlayStage() {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_RESUME -> ThereminSession.stageOpen.value = true
-                Lifecycle.Event.ON_STOP, Lifecycle.Event.ON_DESTROY -> ThereminSession.stageOpen.value = false
+                Lifecycle.Event.ON_STOP, Lifecycle.Event.ON_DESTROY -> {
+                    ThereminSession.stageOpen.value = false
+                    // 离开演奏空间时立刻停声:Stage 关掉后每帧逻辑可能不再跑,
+                    // 音频线程会一直保持最后一个音的 gate —— 听起来就是"没人碰也一直在响"。
+                    ThereminSession.engine?.setSounding(false)
+                }
                 else -> Unit
             }
         }
@@ -131,10 +136,11 @@ fun PlayStage() {
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
             ThereminSession.stageOpen.value = false
+            // 兜底再停一次:即使 ON_STOP 没赶上,Stage 销毁后也不能留着一个持续音
+            ThereminSession.engine?.setSounding(false)
             // 演奏中途结束(还在抓桌、还在加宽)时也要把当前的状态记下来
             PlayPlacement.saveFrom(ThereminSession.playRefs?.root)
             ThereminSession.playRefs?.let { PlayPlacement.saveStretch(it.stretch) }
-            PlayPlacement.saveVirtualEnvironment(ThereminSession.virtualEnvironment.value)
             PlayPlacement.savePitchControlMode(ThereminSession.pitchControlMode.value)
             PlayPlacement.savePitchSnap(ThereminSession.pitchSnap.value)
             PlayPlacement.saveSession()
@@ -230,9 +236,8 @@ fun PlayStage() {
                 columnLength = pose.y - ThereminLayout.TABLE_TOP_THICKNESS - ThereminLayout.BASE_THICKNESS,
                 stretch = PlayPlacement.loadStretch(),
                 panels = panels,
-                // 演奏时把 Stage 包成一座剧院(Mixed 样式下真实房间在背后);
-                // 显不显示由「虚拟环境」开关控制,关掉就只剩真实房间。
-                environment = true,
+                // 演奏背景是真实房间:Stage 里没有别的光源,给琴和桌子打一盏主光
+                stageLighting = true,
             )
             if (gameMode) {
                 // 游戏模式:3D 斜音符跑道 + 手里那把琴旁的目标环/引导线

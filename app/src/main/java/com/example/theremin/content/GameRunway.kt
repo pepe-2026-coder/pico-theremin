@@ -117,7 +117,7 @@ private const val SHAKE_MAX_Z_M = 0.008f
 private const val SHAKE_MAX_ROLL_RAD = 0.014f
 private const val SHAKE_DECAY_PER_S = 2.6f
 
-/** 命中点那盏动态点光:峰值亮度(和剧院的灯同一套单位)和衰减速度。 */
+/** 命中点那盏动态点光:峰值亮度(和舞台主光同一套单位)和衰减速度。 */
 private const val HIT_LIGHT_PEAK = 1500f
 private const val HIT_LIGHT_MILESTONE_PEAK = 2200f
 private const val HIT_LIGHT_RADIUS_M = 0.45f

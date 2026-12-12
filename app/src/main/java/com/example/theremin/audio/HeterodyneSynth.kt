@@ -46,6 +46,16 @@ class HeterodyneSynth(
     @Volatile
     var volumeGate: Double = 1.0
 
+    /**
+     * 最近一次由场景逻辑写入手部位置的时间(纳秒)。
+     *
+     * 音频线程用它做看门狗:Stage 关闭 / 窗口不可见时每帧逻辑会停,但音频线程还在跑。
+     * 没有这个兜底,合成器会一直保持最后一次的 gate —— 听起来就是"没人碰,一个音一直在响"。
+     * 超过 [STALE_TIMEOUT_NANOS] 没更新就当作没人演奏,把两个门限都拉到 0。
+     */
+    @Volatile
+    var lastHandsUpdateNanos: Long = 0L
+
     /** 手部距离的一阶平滑时间常数(秒)。手部追踪有抖动,取 15 ms。 */
     @Volatile
     var smoothingSeconds: Double = DEFAULT_SMOOTHING_SECONDS
@@ -95,8 +105,12 @@ class HeterodyneSynth(
     fun render(out: ShortArray, offset: Int = 0, count: Int = out.size - offset) {
         val targetPitch = sanitize(targetPitchDistanceM)
         val targetVolume = sanitize(targetVolumeDistanceM)
-        val gate = rangeGate.coerceIn(0.0, 1.0)
-        val volumeGate = volumeGate.coerceIn(0.0, 1.0)
+        // 看门狗:场景逻辑超过 0.5 秒没写手部位置(Stage 关闭、窗口不可见、进程被挂起),
+        // 就当作没人演奏 —— 否则最后一个音的 gate 会一直保持,听起来是一个音一直响。
+        val lastUpdate = lastHandsUpdateNanos
+        val stale = lastUpdate != 0L && System.nanoTime() - lastUpdate > STALE_TIMEOUT_NANOS
+        val gate = if (stale) 0.0 else rangeGate.coerceIn(0.0, 1.0)
+        val volumeGate = if (stale) 0.0 else volumeGate.coerceIn(0.0, 1.0)
         if (!primed || lastGate <= 0.0 || lastVolumeGate <= 0.0) {
             // 上一帧是静音(或第一次渲染):距离直接对齐到目标,重新进入范围时没有滑音
             pitchM = targetPitch
@@ -156,5 +170,8 @@ class HeterodyneSynth(
         const val MAX_TRACKED_DISTANCE_M = 10.0
 
         private const val CONTROL_BLOCK = 32
+
+        /** 手部位置超过这么久没更新,就认为场景已经不在驱动,自动静音(见 [lastHandsUpdateNanos])。 */
+        private const val STALE_TIMEOUT_NANOS = 500_000_000L
     }
 }

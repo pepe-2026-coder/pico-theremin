@@ -36,7 +36,9 @@ object ThereminLayout {
     const val TABLE_TOP_THICKNESS = 0.03f
     const val COLUMN_RADIUS = 0.025f
     const val BASE_RADIUS = 0.17f
-    const val BASE_THICKNESS = 0.02f
+
+    /** 底盘高度(米)。加重后的底盘,立柱和底座一起坐在地面上。 */
+    const val BASE_THICKNESS = 0.024f
 
     /** 手离特雷门琴中心超过这个距离就不显示手部标记(米)。 */
     const val HAND_VISIBLE_RANGE_M = 0.9f

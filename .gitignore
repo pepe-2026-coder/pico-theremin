@@ -52,3 +52,7 @@ __pycache__/
 
 # 本地 DSH 会话迁移工具（与项目无关）
 /tools/dsh-move-sessions.mjs
+
+# 本地设计/验证中间产物（Sculta 建模截图、贴图试验，不进仓库）
+/images/
+/sculta/

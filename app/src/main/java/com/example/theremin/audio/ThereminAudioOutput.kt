@@ -80,8 +80,11 @@ class ThereminAudioOutput(
 
     @Synchronized
     fun stop() {
-        if (!running) return
+        // 不要因为 running 已经是 false 就直接返回:上一次 stop 的线程可能还卡在
+        // AudioTrack.write() 里,没退出就再次 start() 会留下两个渲染线程同时写(会出持续音)。
         running = false
+        // 先停 track 打断阻塞的 write,线程才会看到 running=false 并退出
+        runCatching { track?.stop() }
         thread?.join(STOP_TIMEOUT_MS)
         thread = null
         track = null

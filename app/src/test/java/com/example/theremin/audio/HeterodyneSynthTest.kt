@@ -202,4 +202,39 @@ class HeterodyneSynthTest {
         val late = estimateHz(out.copyOfRange(n - 9600, n))
         assertTrue("early=$early late=$late", late > early * 1.5)
     }
+
+    /**
+     * 看门狗:每帧逻辑已经停了(Stage 关闭 / 窗口不可见),音频线程不能继续用最后一次的 gate
+     * 一直发声。手部位置超过 0.5 秒没更新时,输出必须静音。
+     */
+    @Test
+    fun staleHandsAreSilent() {
+        val synth = HeterodyneSynth(circuit, sampleRate)
+        synth.targetPitchDistanceM = 0.20
+        synth.targetVolumeDistanceM = 0.10
+        synth.rangeGate = 1.0
+        synth.volumeGate = 1.0
+        synth.lastHandsUpdateNanos = System.nanoTime() - 2_000_000_000L
+
+        val out = ShortArray(sampleRate / 4)
+        synth.render(out)
+
+        assertTrue("手部位置超时未更新时应静音", out.all { it == 0.toShort() })
+    }
+
+    /** 反过来:场景还在驱动(时间戳新鲜)时不能误静音。 */
+    @Test
+    fun freshHandsStillSound() {
+        val synth = HeterodyneSynth(circuit, sampleRate)
+        synth.targetPitchDistanceM = 0.20
+        synth.targetVolumeDistanceM = 0.10
+        synth.rangeGate = 1.0
+        synth.volumeGate = 1.0
+        synth.lastHandsUpdateNanos = System.nanoTime()
+
+        val out = ShortArray(sampleRate / 4)
+        synth.render(out)
+
+        assertTrue("刚刚更新过手部位置时应该有声音", out.any { it != 0.toShort() })
+    }
 }

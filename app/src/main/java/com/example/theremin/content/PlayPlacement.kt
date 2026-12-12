@@ -115,8 +115,11 @@ object PlayPlacement {
     /** 当前记录的键:yaw 是弧度,和 `Quat` 一致。 */
     private const val KEY_TABLE_POSE = "playTablePose2"
 
-    /** 演奏 Stage 显示虚拟环境(剧院)还是真实房间。 */
-    private const val KEY_VIRTUAL_ENVIRONMENT = "playVirtualEnvironment"
+    /**
+     * 已废弃的旧键:以前演奏 Stage 可以切成虚拟剧院。
+     * 现在演奏背景固定是真实房间,启动时把这条记录清掉,免得设置里留着没人读的旧值。
+     */
+    private const val KEY_VIRTUAL_ENVIRONMENT_OBSOLETE = "playVirtualEnvironment"
 
     /** 音高控制方式(真实距离 / X 轴 / Y 轴)。 */
     private const val KEY_PITCH_CONTROL_MODE = "pitchControlMode"
@@ -178,19 +181,6 @@ object PlayPlacement {
         prefs.edit().putFloat(KEY_INSTRUMENT_STRETCH, ThereminLayout.clampStretch(stretch)).apply()
     }
 
-    /** 上次选的虚拟环境开关;没有记录默认开(完整剧院)。 */
-    fun loadVirtualEnvironment(): Boolean =
-        prefs()?.getBoolean(KEY_VIRTUAL_ENVIRONMENT, true) ?: true
-
-    fun saveVirtualEnvironment(show: Boolean) {
-        val prefs = prefs()
-        if (prefs == null) {
-            Log.w(TAG, "no context; virtual environment not saved")
-            return
-        }
-        prefs.edit().putBoolean(KEY_VIRTUAL_ENVIRONMENT, show).apply()
-    }
-
     /**
      * 上次选的音高控制方式;没有记录、或者记录里是一个已经删掉的枚举名,
      * 都回到默认的「真实距离」,不能因为一个坏字符串就让设置页读不出来。
@@ -238,6 +228,10 @@ object PlayPlacement {
      */
     fun restoreSession() {
         val p = prefs() ?: return
+        // 虚拟剧院那一版留下的开关:功能已经删了,顺手把旧值清掉
+        if (p.contains(KEY_VIRTUAL_ENVIRONMENT_OBSOLETE)) {
+            p.edit().remove(KEY_VIRTUAL_ENVIRONMENT_OBSOLETE).apply()
+        }
         val (low, high) = PitchRange.clampLow(
             p.getInt(KEY_LOW_MIDI, ThereminSession.lowMidi.value),
             p.getInt(KEY_HIGH_MIDI, ThereminSession.highMidi.value),

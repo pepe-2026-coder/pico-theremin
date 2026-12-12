@@ -597,7 +597,7 @@ private fun SettingsPage(onBack: () -> Unit) {
 /**
  * 演奏时的紧凑面板,两页:
  *  - 演奏页:大号当前音高、音量条、两根天线的读数,下沿是「设置」和「结束演奏」;
- *  - 设置页:音高控制三选一、音高标尺和虚拟环境两个开关、两个调音滑块。
+ *  - 设置页:音高控制三选一、吸附和音高标尺两个开关、两个调音滑块。
  *
  * 面板放在左手侧前方,所以读数都在左边、按钮都在下沿,手臂在面板前方经过时不会扫到。
  */
@@ -861,8 +861,7 @@ private fun ColumnScope.PlayPage(onSettings: () -> Unit) {
 }
 
 /**
- * 演奏面板的设置页:上面是显示开关(音高标尺)和环境开关(虚拟剧院 / 真实房间),
- * 下面是两个调音滑块。
+ * 演奏面板的设置页:上面是音高控制、吸附和显示开关(音高标尺),下面是两个调音滑块。
  * 「返回」和共享面板的设置页做成同一个方形图标键,两页的标题结构一致,切换时不跳位置。
  */
 @Composable
@@ -967,13 +966,6 @@ private fun PlaySettingsPage(onBack: () -> Unit) {
             ThereminSession.pitchRuler.value = it
             PlayPlacement.saveSession()
         }
-        // 虚拟环境只有开/关两档。系统 Progressive 沉浸度会把琴和面板一起淡掉,
-        // 所以改由应用自己切:这里只显示/隐藏剧院(见 TheaterScene.setVisible),琴和面板不参与。
-        SwitchRow(
-            title = "虚拟环境",
-            description = "开 = 剧院场景,关 = 真实房间;琴和面板始终可见",
-            checked = ThereminSession.virtualEnvironment.value,
-        ) { ThereminSession.virtualEnvironment.value = it }
 
         Spacer(Modifier.weight(1f))
 

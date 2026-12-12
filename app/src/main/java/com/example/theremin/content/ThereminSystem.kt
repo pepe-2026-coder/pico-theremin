@@ -124,10 +124,6 @@ class ThereminSystem : System() {
         val refs = if (play && playRefs?.root != null) playRefs else sharedRefs ?: return
         val root = refs.root ?: return
 
-        // 虚拟环境(剧院 / 真实房间)由演奏面板和游戏调整模式里的「虚拟环境」开关控制。
-        // 不能交给系统 Progressive 沉浸度:那个旋钮会把整个 Stage(含琴和面板)按比例淡掉。
-        refs.theater?.setVisible(ThereminSession.virtualEnvironment.value)
-
         // 演奏时隐藏共享空间里的那台,避免出现两台琴
         val sharedRoot = sharedRefs?.root
         if (sharedRoot != null && sharedRoot.enabled == play) sharedRoot.enabled = !play

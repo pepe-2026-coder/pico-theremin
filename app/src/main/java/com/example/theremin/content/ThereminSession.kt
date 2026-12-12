@@ -155,15 +155,6 @@ object ThereminSession {
      */
     val pitchRuler = mutableStateOf(true)
 
-    /**
-     * 演奏 Stage 显示虚拟环境(整座剧院)还是真实房间。二选一,不做百分比。
-     *
-     * 这里必须由应用自己控制,不能交给系统的 Progressive 沉浸度:那个旋钮会把**整个 Stage**的
-     * 虚拟内容按比例淡掉,琴、桌子、面板会跟着剧院一起消失(见 [PlayEnvironment.kt] 的说明)。
-     * 演奏面板和游戏调整模式的设置页里各有一个「虚拟环境」开关改它,下次演奏恢复上次的选择。
-     */
-    val virtualEnvironment = mutableStateOf(true)
-
     val trackingStatus = mutableStateOf("未启动")
     val handSource = mutableStateOf("无")
     val telemetry = mutableStateOf<Telemetry?>(null)

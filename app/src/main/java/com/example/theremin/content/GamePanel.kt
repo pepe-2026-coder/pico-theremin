@@ -1060,7 +1060,7 @@ private fun ColumnScope.AdjustPage(
         maxLines = 2,
     )
     Text(
-        text = "设置:音域、吸附、音高标尺、虚拟环境、减少震动/闪光、调音",
+        text = "设置:音域、吸附、音高标尺、减少震动/闪光、调音",
         style = consoleCaptionStyle(),
         color = ConsoleColor.dim,
         maxLines = 2,
@@ -1113,7 +1113,7 @@ private fun ColumnScope.AdjustPage(
     FootHint("完成后回到游戏面板,开始时设置锁定", hud.trackingOk)
 }
 
-/** 调整模式里的设置页:和自由演奏的设置页同一套控件(音高标尺 / 虚拟环境 / 减少特效 / 线性度 / 明亮度)。 */
+/** 调整模式里的设置页:和自由演奏的设置页同一套控件(音高标尺 / 减少特效 / 音域 / 吸附 / 线性度 / 明亮度)。 */
 @Composable
 private fun ColumnScope.AdjustSettingsPage(onBack: () -> Unit) {
     Row(
@@ -1160,13 +1160,6 @@ private fun ColumnScope.AdjustSettingsPage(onBack: () -> Unit) {
         description = "怕晕或怕闪时用:跑道抖动、闪光和粒子减半",
         checked = ThereminSession.reduceJuice.value,
     ) { ThereminSession.reduceJuice.value = it }
-    // 只切剧院/真实房间(见 TheaterScene.setVisible),琴、跑道和面板始终清晰
-    SwitchRow(
-        title = "虚拟环境",
-        description = "开 = 剧院场景,关 = 真实房间;琴和跑道始终可见",
-        checked = ThereminSession.virtualEnvironment.value,
-    ) { ThereminSession.virtualEnvironment.value = it }
-
     Spacer(Modifier.height(8.dp))
     Row(
         modifier = Modifier.fillMaxWidth().height(16.dp),

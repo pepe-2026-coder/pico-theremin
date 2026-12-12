@@ -135,6 +135,8 @@ class ThereminEngine(context: Context) {
      * 这个方法在渲染线程调用,只做很轻的计算。
      */
     fun updateHands(right: HandSkeleton?, left: HandSkeleton?) {
+        // 看门狗时间戳:场景逻辑每帧都会调到这里,音频线程据此判断"是不是还在被驱动"
+        synth.lastHandsUpdateNanos = System.nanoTime()
         rightHand = right
         leftHand = left
 

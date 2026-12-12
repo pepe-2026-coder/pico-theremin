@@ -5,8 +5,10 @@ import com.example.theremin.audio.PitchRuler
 import com.example.theremin.engine.ThereminLayout
 import com.example.theremin.engine.Vec3
 import com.pico.spatial.core.container.SpatialViewContent
+import com.pico.spatial.core.ecs.DirectionalLightComponent
 import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.ecs.ModelEntity
+import com.pico.spatial.core.ecs.SpotLightComponent
 import com.pico.spatial.core.ecs.TransformComponent
 import com.pico.spatial.core.ecs.resource.Material
 import com.pico.spatial.core.ecs.resource.MeshResource
@@ -17,8 +19,10 @@ import com.pico.spatial.core.math.Quat
 import com.pico.spatial.core.math.Vector3
 import com.pico.spatial.ui.foundation.content.SpatialViewAttachments
 import kotlin.math.PI
+import kotlin.math.acos
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlinx.coroutines.yield
 
 /** 场景里需要每帧更新的实体引用。System 拿到的是这一份,而不是实体本身。 */
@@ -26,6 +30,9 @@ class ThereminSceneRefs {
     /** 桌面中心。整台琴和小桌都挂在它下面,移动或转动它就等于移动整张桌子。 */
     var root: Entity? = null
     var column: Entity? = null
+
+    /** 立柱上的两道黄铜箍:位置按柱长的比例算,抓桌改高度时跟着走。 */
+    var columnCollars: List<Entity> = emptyList()
 
     /** 底座组件的父节点(圆盘、台阶、装饰环都挂在它下面),位置在圆盘中心。 */
     var base: Entity? = null
@@ -44,12 +51,6 @@ class ThereminSceneRefs {
 
     /** 右手音高连线上的音高标尺(标准音的刻度)。 */
     val ruler = PitchRulerVisual()
-
-    /**
-     * 演奏 Stage 里那座虚拟剧院(共享空间窗口里没有,是 null)。
-     * 每帧按 [ThereminSession.virtualEnvironment] 显示/隐藏;琴和面板不在这里,不受影响。
-     */
-    internal var theater: TheaterScene? = null
 
     /**
      * 游戏模式复用场景的单位网格和材质(见 [buildGameMarkers]):
@@ -76,16 +77,29 @@ class ThereminSceneRefs {
     private var lastColumnLength = -1f
     private var highlighted = false
 
-    /** 调整立柱长度,让底座始终落在桌面向下的 [lengthM] 处(地面)。 */
+    /**
+     * 调整立柱长度,让底座始终落在桌面向下的 [lengthM] 处(地面)。
+     *
+     * 柱顶固定在 [COLUMN_TOP_Y](藏在黄铜套筒里),柱底坐在底座喇叭口的顶端;
+     * 两根黄铜箍按柱长的固定比例摆放,所以桌子升高/降低时箍不会跑到桌面或底座里去。
+     */
     fun setColumnLength(lengthM: Float) {
         if (lengthM == lastColumnLength) return
         lastColumnLength = lengthM
+        val baseCenterY = -ThereminLayout.TABLE_TOP_THICKNESS - lengthM - ThereminLayout.BASE_THICKNESS / 2f
+        val columnBottom = baseCenterY + BASE_STEP_TOP_Y + BASE_FLARE_HEIGHT
+        val columnHeight = (COLUMN_TOP_Y - columnBottom).coerceAtLeast(0.01f)
         column?.components[TransformComponent::class.java]?.apply {
-            setScaleVector(Vector3(ThereminLayout.COLUMN_RADIUS, lengthM, ThereminLayout.COLUMN_RADIUS))
-            setPosition(Vector3(0f, -ThereminLayout.TABLE_TOP_THICKNESS - lengthM / 2f, 0f))
+            setScaleVector(Vector3(ThereminLayout.COLUMN_RADIUS, columnHeight, ThereminLayout.COLUMN_RADIUS))
+            setPosition(Vector3(0f, columnBottom + columnHeight / 2f, 0f))
         }
         base?.components[TransformComponent::class.java]
-            ?.setPosition(Vector3(0f, -ThereminLayout.TABLE_TOP_THICKNESS - lengthM - ThereminLayout.BASE_THICKNESS / 2f, 0f))
+            ?.setPosition(Vector3(0f, baseCenterY, 0f))
+        for ((index, collar) in columnCollars.withIndex()) {
+            val fraction = COLUMN_COLLAR_FRACTIONS.getOrElse(index) { 0.5f }
+            collar.components[TransformComponent::class.java]
+                ?.setPosition(Vector3(0f, COLUMN_TOP_Y - columnHeight * fraction, 0f))
+        }
     }
 
     /** 双手抓住桌面时,桌面微微发亮作为反馈。 */
@@ -351,6 +365,23 @@ private const val CHEEK_THICKNESS = 0.014f
 private const val CHEEK_RISE = 0.0015f
 
 /**
+ * 桌下结构(米,桌面顶面为 0):
+ *  - 立柱顶端藏在黄铜套筒里,不再顶到桌面下表面;
+ *  - 底座顶面依次是台阶、黄铜配重环和五段锥形过渡,立柱落在锥顶;
+ *  - 两根黄铜箍按立柱长度的比例固定在 24.5% / 68.8% 处,抓桌改高度时跟着走。
+ */
+private const val COLUMN_TOP_Y = -0.060f
+private const val BASE_STEP_TOP_Y = 0.020f
+private const val BASE_FLARE_HEIGHT = 0.100f
+private const val COLUMN_COLLAR_RADIUS = 0.0275f
+private const val COLUMN_COLLAR_HEIGHT = 0.012f
+private val COLUMN_COLLAR_FRACTIONS = listOf(0.245f, 0.688f)
+
+/** 底座锥形过渡的半径(从底到顶),用八段圆柱拼出喇叭形 —— 不新增圆锥网格。 */
+private val BASE_FLARE_RADII = listOf(0.076f, 0.069f, 0.062f, 0.055f, 0.048f, 0.041f, 0.035f, 0.029f)
+private const val BASE_FLARE_SEGMENT_HEIGHT = 0.0125f
+
+/**
  * 用代码搭出一张摆着特雷门琴的小桌:桌面、立柱、底座,加上机箱、侧板、面板、旋钮、
  * 音高天线(右侧竖杆)、音量天线(左侧横环),以及手部标记和测距连线。
  *
@@ -394,9 +425,9 @@ internal fun yawFacingUser(position: Vector3, userDistanceM: Float): Float =
     kotlin.math.atan2(-position.x, userDistanceM - position.z)
 
 /**
- * @param environment 是否在 Stage 里搭那座虚拟剧院(见 [TheaterScene])。
- *   共享空间窗口不搭:窗口外面还是真实房间,搭屋子会和真实环境打架。
- *   搭好之后剧院会记在 [ThereminSceneRefs.theater] 上,每帧按「虚拟环境」开关显示/隐藏。
+ * @param stageLighting 演奏 Stage 里要不要给乐器打光。
+ *   共享空间窗口不搭(窗口里的琴由系统环境光照着);Stage 里真实房间在背后、
+ *   虚拟内容没有别的光源,必须自己给一盏主光,否则琴和面板是黑的。
  */
 suspend fun buildThereminRig(
     content: SpatialViewContent,
@@ -405,7 +436,7 @@ suspend fun buildThereminRig(
     columnLength: Float,
     panels: List<PanelAttachment>,
     stretch: Float = ThereminLayout.MIN_STRETCH,
-    environment: Boolean = false,
+    stageLighting: Boolean = false,
 ) {
     val buildStart = System.nanoTime()
 
@@ -442,22 +473,8 @@ suspend fun buildThereminRig(
             "${rig.partCount} parts)",
     )
 
-    // 演奏 Stage 的虚拟环境:一座剧院(静态,不跟桌子走)
-    if (environment) {
-        val theaterStart = System.nanoTime()
-        val theater = TheaterScene(content, meshes)
-        theater.build()
-        // 先按上次选的虚拟环境状态摆好,免得进 Stage 第一帧闪一下剧院又切走
-        theater.setVisible(ThereminSession.virtualEnvironment.value)
-        refs.theater = theater
-        Log.i(
-            BUILD_TAG,
-            "theater built in ${(System.nanoTime() - theaterStart) / 1_000_000} ms " +
-                "(${theater.partCount} parts)",
-        )
-    } else {
-        refs.theater = null
-    }
+    // 演奏 Stage 的主光(静态,不跟桌子走)
+    if (stageLighting) buildStageLighting(content)
 
     // 面板:世界坐标的挂在场景根上(抓桌时不动),桌子本地坐标的挂在桌子 root 下。
     // 控制台在左斜前,动作按钮在正前。
@@ -482,6 +499,72 @@ suspend fun buildThereminRig(
         entity.enabled = true
         refs.hud = entity
     }
+}
+
+/**
+ * 演奏 Stage 的灯光:一盏从上方打下来的暖白主光,加一点极暗的冷色环境补光。
+ *
+ * 背景固定是真实房间以后,场景里没有别的光源了 —— 虚拟物体(ModelEntity)不会自己发光,
+ * 不打光的话琴、桌子、面板和跑道全是黑的。主光挂在默认桌面正上方、锥角开得比较大,
+ * 抓桌把桌子挪开十几厘米也还在光斑里;环境光只做极暗补光,不把真实房间的明暗关系盖掉。
+ *
+ * 灯光和舞台一样是静态的、挂在 content 下,不跟桌子走。
+ */
+private fun buildStageLighting(content: SpatialViewContent) {
+    val root = Entity()
+    val spot = Entity().also {
+        it.components.set(
+            TransformComponent().apply {
+                setPosition(Vector3(0f, STAGE_LIGHT_HEIGHT_M, -0.55f))
+                setQuaternion(lightDirectionQuat(Vector3(0f, -1f, 0f)))
+            },
+        )
+        it.components.set(
+            SpotLightComponent(
+                Color4(1f, 0.93f, 0.82f, 1f),
+                STAGE_LIGHT_INTENSITY,
+                STAGE_LIGHT_RADIUS_M,
+                34f,
+                72f,
+            ),
+        )
+        root.addChild(it)
+    }
+    val fill = Entity().also {
+        it.components.set(
+            TransformComponent().apply {
+                setQuaternion(lightDirectionQuat(Vector3(0.15f, -1f, -0.45f)))
+            },
+        )
+        it.components.set(DirectionalLightComponent(Color4(0.72f, 0.80f, 1f, 1f), STAGE_FILL_INTENSITY))
+        root.addChild(it)
+    }
+    content.addEntity(root)
+    Log.i(BUILD_TAG, "stage lighting built (spot ${STAGE_LIGHT_INTENSITY.toInt()} + fill ${STAGE_FILL_INTENSITY.toInt()})")
+}
+
+/**
+ * 主光参数(米/坎德拉):灯挂在默认桌面上方 2.2 米(桌面高 1.0 米),照到桌面的半径约 2.9 米。
+ *
+ * 760 是按 2.2 米距离和乐器尺寸在模拟器上调出来的:再暗胡桃木就发灰,再亮木纹和铜件会过曝。
+ * 抓桌把桌子挪开十几厘米时仍然落在光斑里。
+ */
+private const val STAGE_LIGHT_HEIGHT_M = 3.2f
+private const val STAGE_LIGHT_INTENSITY = 760f
+private const val STAGE_LIGHT_RADIUS_M = 9f
+
+/** 极暗的冷色环境光:只让背光面不至于全黑,不参与主光的明暗关系。 */
+private const val STAGE_FILL_INTENSITY = 90f
+
+/** 把"朝 −Z"旋到 [direction]:平行光和聚光都按实体的 −Z 方向发光。 */
+private fun lightDirectionQuat(direction: Vector3): Quat {
+    val dir = direction.normalize()
+    val forward = Vector3(0f, 0f, -1f)
+    val dot = Vector3.dot(forward, dir).coerceIn(-1f, 1f)
+    if (dot > 0.9995f) return Quat()
+    if (dot < -0.9995f) return Quat(Vector3(1f, 0f, 0f), PI.toFloat())
+    val axis = Vector3.cross(forward, dir).normalize()
+    return Quat(axis, acos(dot))
 }
 
 /** 四种单位网格:长方体、圆柱、球、圆环。所有部件都靠缩放它们得到尺寸。 */
@@ -696,7 +779,7 @@ private class RigBuilder(private val root: Entity, private val meshes: UnitMeshe
         }
     }
 
-    /** 小桌:圆角桌面 + 立柱 + 底座。 */
+    /** 小桌:圆角桌面 + 四爪托架 + 锥形柱脚的立柱 + 加重底座。 */
     suspend fun buildTable(refs: ThereminSceneRefs, m: RigMaterials, columnLength: Float) {
         val layout = ThereminLayout
         val under = -layout.TABLE_TOP_THICKNESS
@@ -715,21 +798,54 @@ private class RigBuilder(private val root: Entity, private val meshes: UnitMeshe
         )
         refs.tableTopMaterial = m.tableWood
 
-        // 立柱顶部的安装盘和黄铜装饰环
-        cylinder(m.darkMetal, Vector3(0f, under - 0.003f, 0f), 0.065f, 0.006f)
-        cylinder(m.brass, Vector3(0f, under - 0.006f - 0.005f, 0f), 0.031f, 0.010f)
+        // 桌面下的钢制安装盘 + 黄铜套筒:立柱顶端藏进套筒,不再是一根杆直接顶在板下
+        cylinder(m.darkMetal, Vector3(0f, under - 0.003f, 0f), 0.070f, 0.006f)
+        cylinder(m.brass, Vector3(0f, under - 0.019f, 0f), 0.034f, 0.026f)
 
-        // 立柱:长度随桌面高度伸缩
+        // 四爪托架:从套筒底部斜向桌面四角,把桌面和立柱连成一个整体。
+        // 圆柱默认沿 +Y,这里用"把 +Y 转到斜杆方向"的四元数摆过去;端点埋进桌面 2 毫米。
+        val braceStartY = -0.052f
+        val braceEndY = -0.028f
+        for (sx in listOf(-1f, 1f)) {
+            for (sz in listOf(-1f, 1f)) {
+                val dx = sx * 0.30f
+                val dz = sz * 0.148f
+                val dy = braceEndY - braceStartY
+                val length = sqrt(dx * dx + dy * dy + dz * dz)
+                val axisLength = sqrt(dx * dx + dz * dz)
+                val angle = acos((dy / length).coerceIn(-1f, 1f))
+                part(
+                    meshes.cylinder,
+                    m.darkMetal,
+                    Vector3(dx / 2f, (braceStartY + braceEndY) / 2f, dz / 2f),
+                    Vector3(0.0065f, length, 0.0065f),
+                    Quat(Vector3(dz / axisLength, 0f, -dx / axisLength), angle),
+                )
+            }
+        }
+
+        // 立柱:顶在上面的黄铜套筒里,底部坐在底座喇叭口的顶端;长度随桌面高度伸缩
         refs.column = cylinder(m.darkMetal, Vector3.ZERO, layout.COLUMN_RADIUS, 1f)
 
-        // 底座:圆盘 + 一圈台阶 + 黄铜装饰环,挂在同一个父节点下,立柱伸缩时一起移动
+        // 两道黄铜箍:位置按柱长的比例算(见 [ThereminSceneRefs.setColumnLength])
+        refs.columnCollars = COLUMN_COLLAR_FRACTIONS.map {
+            cylinder(m.brass, Vector3.ZERO, COLUMN_COLLAR_RADIUS, COLUMN_COLLAR_HEIGHT)
+        }
+
+        // 底座:加重底盘 + 台阶 + 黄铜配重环 + 黄铜包边 + 橡胶防滑垫 + 五段喇叭形柱脚,
+        // 全部挂在 [base] 下,立柱伸缩时整组跟着移动
         val base = Entity()
         root.addChild(base)
         refs.base = base
-        val baseTop = layout.BASE_THICKNESS / 2f
         cylinder(m.darkMetal, Vector3.ZERO, layout.BASE_RADIUS, layout.BASE_THICKNESS, parent = base)
-        cylinder(m.darkMetal, Vector3(0f, baseTop + 0.004f, 0f), 0.135f, 0.008f, parent = base)
-        cylinder(m.brass, Vector3(0f, baseTop + 0.008f + 0.003f, 0f), 0.034f, 0.006f, parent = base)
+        cylinder(m.darkMetal, Vector3(0f, 0.012f, 0f), 0.116f, 0.016f, parent = base)
+        cylinder(m.brass, Vector3(0f, 0.020f, 0f), 0.064f, 0.004f, parent = base)
+        cylinder(m.brass, Vector3(0f, 0.010f, 0f), 0.1705f, 0.003f, parent = base)
+        cylinder(m.rubber, Vector3(0f, -0.010f, 0f), 0.171f, 0.004f, parent = base)
+        for ((index, radius) in BASE_FLARE_RADII.withIndex()) {
+            val y = BASE_STEP_TOP_Y + BASE_FLARE_SEGMENT_HEIGHT * (index + 0.5f)
+            cylinder(m.darkMetal, Vector3(0f, y, 0f), radius, BASE_FLARE_SEGMENT_HEIGHT, parent = base)
+        }
 
         refs.setColumnLength(columnLength)
     }
@@ -795,12 +911,33 @@ private class RigBuilder(private val root: Entity, private val meshes: UnitMeshe
         // 父节点摆到位:侧板内侧正好贴着机身边缘(见 setInstrumentStretch)
         refs.setCheeks(leftCheek, rightCheek)
 
+        // 每块侧板前面两颗镀铬螺丝:挂在侧板自己的组下,加宽时跟着侧板平移(本身不变形)
+        for ((cheek, outerX) in listOf(leftCheek to -0.007f, rightCheek to 0.007f)) {
+            for (height in listOf(0.020f, 0.082f)) {
+                part(
+                    meshes.cylinder,
+                    m.chrome,
+                    Vector3(outerX, height, 0.085f),
+                    Vector3(0.0022f, 0.0012f, 0.0022f),
+                    ALONG_X,
+                    parent = cheek,
+                )
+            }
+        }
+
         // 顶面的黄铜嵌线
         box(
             m.brass,
             Vector3(0f, bodyTop + 0.0005f, bodyFace - 0.011f),
             Vector3(bodyWidth - 0.03f, 0.001f, 0.0025f),
             parent = body,
+        )
+
+        // 顶面靠后的黄铜铭牌(不挂机身组:琴加宽时铭牌留在正中间,不被拉长)
+        box(
+            m.brass,
+            Vector3(0f, bodyTop + 0.001f, 0.045f),
+            Vector3(0.120f, 0.002f, 0.030f),
         )
 
         // 前面板:黄铜底板四边比面板多露出 4 毫米;面板表面比侧板正面低 2.5 毫米,像嵌在两块侧板之间。
@@ -814,6 +951,14 @@ private class RigBuilder(private val root: Entity, private val meshes: UnitMeshe
         val knobFace = panelFace + 0.016f
         for (i in KNOB_X.indices) {
             val x = center.x + KNOB_X[i]
+            // 旋钮外围的黄铜刻度环:平贴在面板上、比裙边大一圈
+            part(
+                meshes.torus,
+                m.brass,
+                Vector3(x, center.y, panelFace + 0.0010f),
+                Vector3(0.0165f, 0.0165f, 0.0165f),
+                ALONG_Z,
+            )
             cylinder(m.brass, Vector3(x, center.y, panelFace + 0.0015f), 0.0135f, 0.003f, ALONG_Z)
             cylinder(m.bakelite, Vector3(x, center.y, panelFace + 0.0095f), 0.0105f, 0.013f, ALONG_Z)
             val angle = pointerAngle[i]
@@ -895,17 +1040,26 @@ private class RigBuilder(private val root: Entity, private val meshes: UnitMeshe
         cylinder(m.chrome, Vector3(rodX, (base.y + top.y) / 2f, base.z), 0.0035f, top.y - base.y, parent = pitchRod)
         sphere(m.chrome, Vector3(rodX, top.y, top.z), 0.0062f, parent = pitchRod)
 
-        // 音量天线:横环 + 固定在左侧板上的绝缘夹(环离机箱最近的那一段从夹子里穿过去)
+        // 音量天线:横环 + 支臂 + 固定在左侧板上的绝缘夹(环离机箱最近的那一段从夹子里穿过去)
         val loop = layout.volumeLoopCenter
         val radius = layout.volumeLoopRadius
         val volumeAntenna = group()
         refs.setAntennas(pitchRod, volumeAntenna)
         part(meshes.torus, m.chrome, Vector3(0f, loop.y, loop.z), Vector3(radius, radius, radius), parent = volumeAntenna)
         val jointX = radius
+        // 支臂:从环边伸到机箱侧板,加粗一点,远看才不是悬空的环
+        cylinder(
+            m.chrome,
+            Vector3(jointX - 0.004f, loop.y, loop.z),
+            0.0065f,
+            0.034f,
+            ALONG_X,
+            parent = volumeAntenna,
+        )
         box(
             m.bakelite,
             Vector3(jointX - 0.0015f, loop.y - 0.0025f, loop.z),
-            Vector3(0.015f, 0.023f, 0.024f),
+            Vector3(0.022f, 0.030f, 0.034f),
             parent = volumeAntenna,
         )
         sphere(m.chrome, Vector3(jointX - 0.0015f, loop.y - 0.0085f, loop.z + 0.012f), 0.0016f, parent = volumeAntenna)

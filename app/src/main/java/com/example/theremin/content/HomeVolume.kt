@@ -116,8 +116,6 @@ fun HomeVolume() {
         ThereminSession.songs.value = SongAssets.load(context)
         // 上次调好的音域 / 调音 / 显示 / 曲目 / 游戏难度与模式:重启后接着用
         PlayPlacement.restoreSession()
-        // 上次选的「虚拟环境」开关(剧院 / 真实房间),进 Stage 前先恢复
-        ThereminSession.virtualEnvironment.value = PlayPlacement.loadVirtualEnvironment()
         // 上次选的音高控制方式(真实距离 / X 轴 / Y 轴)
         ThereminSession.pitchControlMode.value = PlayPlacement.loadPitchControlMode()
         // 上次选的音高吸附开关(吸附到标准音高)
