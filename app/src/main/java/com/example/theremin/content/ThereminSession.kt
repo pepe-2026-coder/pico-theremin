@@ -167,4 +167,20 @@ object ThereminSession {
     val trackingStatus = mutableStateOf("未启动")
     val handSource = mutableStateOf("无")
     val telemetry = mutableStateOf<Telemetry?>(null)
+
+    /**
+     * 手部追踪运行时权限是否已授予。null = 还没检查过。
+     *
+     * 权限被拒时系统不会再弹窗,手部数据永远拿不到 —— 面板必须把这件事说出来,
+     * 并给一个"重新申请"的入口,否则用户只会看到"追踪中"却怎么也发不出声音。
+     */
+    val handTrackingGranted = mutableStateOf<Boolean?>(null)
+
+    /** 点"重新申请手部追踪权限"时自增;共享空间窗口监听它去调用系统权限框。 */
+    val handTrackingRetry = mutableStateOf(0)
+
+    /** 面板上的"重新申请权限"入口。 */
+    fun requestHandTrackingPermission() {
+        handTrackingRetry.value++
+    }
 }

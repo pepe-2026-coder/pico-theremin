@@ -284,7 +284,14 @@ class GameSystem : System() {
             val active = session.activeNoteIndex
             if (active >= 0) session.requiredVolumeOf(active) else null
         }
-        val hud = controller.hud(hint(engine, volumeLevel, requiredVolume), volumeLevel)
+        val hud = controller.hud(
+            hint(engine, volumeLevel, requiredVolume),
+            volumeLevel,
+            trackingOk = !PlayHints.trackingBroken(
+                ThereminSession.trackingStatus.value,
+                ThereminSession.handTrackingGranted.value,
+            ),
+        )
         mainHandler.post {
             ThereminSession.gameHud.value = hud
         }
@@ -292,13 +299,18 @@ class GameSystem : System() {
 
     private fun hint(engine: ThereminEngine, volumeLevel: Float, requiredVolume: Float?): String {
         val tracking = ThereminSession.trackingStatus.value
+        val granted = ThereminSession.handTrackingGranted.value
+        // 翻成中文再拼:以前这里直接把 SDK 的 "DEVICE_NOT_SUPPORTED / PENDING" 塞进脚注,
+        // 玩家在头显里看到一串大写英文,和共享面板的中文状态也对不上。
+        val trackingText = PlayHints.trackingLabel(tracking)
         return when {
-            GAME_AUTOPLAY_DEBUG -> "调试自动演奏 · $tracking"
-            engine.pitchHandPoint == null -> "把手抬到琴正前方 · $tracking"
+            GAME_AUTOPLAY_DEBUG -> "调试自动演奏 · $trackingText"
+            PlayHints.trackingBroken(tracking, granted) -> "手部追踪不可用 · 检查头显的手部追踪权限"
+            engine.pitchHandPoint == null -> "把手抬到琴正前方 · $trackingText"
             requiredVolume != null && !GameDynamics.volumeReaches(volumeLevel, requiredVolume) ->
                 "左手抬高 · 音量面 ${(volumeLevel * 100).roundToInt()}% / ${(requiredVolume * 100).roundToInt()}%"
 
-            else -> "${ThereminSession.handSource.value} · $tracking"
+            else -> "${ThereminSession.handSource.value} · $trackingText"
         }
     }
 

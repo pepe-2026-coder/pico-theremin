@@ -74,7 +74,10 @@ class ScopeTrace(
             }
         }
         val lastGain = if (count == 0) 0f else gainOut[count - 1]
-        return Snapshot(pitchOut, gainOut, count, waveOut, waveN, lastPitch, lastGain)
+        // 最新一帧的音高(可能就是 NaN)。面板判断"此刻是否在发声"必须看它:
+        // lastPitch 会往回找到几秒前的音,手拿开后它仍然是非 NaN。
+        val newestPitch = if (count == 0) Float.NaN else pitchOut[count - 1]
+        return Snapshot(pitchOut, gainOut, count, waveOut, waveN, lastPitch, lastGain, newestPitch)
     }
 
     /** 一份可以直接交给绘制代码的拷贝,数组长度固定为 [tracePoints] / [wavePoints]。 */
@@ -87,10 +90,15 @@ class ScopeTrace(
         /** 最近的波形(-1..1),`waveCount` 之前的才是有效数据。 */
         val wave: FloatArray,
         val waveCount: Int,
-        /** 最新一个有效音高;一直没出声时是 NaN。 */
+        /** 最近一个有效音高;一直没出声时是 NaN。轨迹末端那个圆点用它。 */
         val lastPitchMidi: Float,
         /** 最新的音量增益(0..1)。 */
         val lastGain: Float,
+        /**
+         * 最新一帧的音高(浮点 MIDI),手此刻不在感应范围时是 NaN。
+         * 面板右上角的大音名/频率用这个:手一离开就立刻回到"待命",不再显示几秒前的旧读数。
+         */
+        val newestPitchMidi: Float,
     )
 
     companion object {

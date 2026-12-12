@@ -112,8 +112,11 @@ class GameController {
     }
 
     /** 面板要的一帧快照。 */
-    fun hud(hint: String = "", volumeLevel: Float = 0f): GameHud =
-        GameHud.from(session, songTitle, difficulty, playable, time, hint, volumeLevel)
+    fun hud(
+        hint: String = "",
+        volumeLevel: Float = 0f,
+        trackingOk: Boolean = true,
+    ): GameHud = GameHud.from(session, songTitle, difficulty, playable, time, hint, volumeLevel, trackingOk)
 
     private fun handle(command: GameCommand) {
         when (command) {

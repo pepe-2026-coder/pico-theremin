@@ -43,6 +43,19 @@ class ScopeTraceTest {
     }
 
     @Test
+    fun `newest pitch follows silence so the readout cannot go stale`() {
+        val scope = ScopeTrace(tracePoints = 8, wavePoints = 4)
+        scope.pushPitch(64f, 0.4f)
+        assertEquals(64f, scope.snapshot().newestPitchMidi, 1e-6f)
+        // 手拿开:最新一帧是 NaN,面板应该立刻显示"待命",
+        // 而 lastPitchMidi 还留着几秒前的音,给轨迹末端的圆点用。
+        scope.pushPitch(Float.NaN, 0f)
+        val frame = scope.snapshot()
+        assertTrue(frame.newestPitchMidi.isNaN())
+        assertEquals(64f, frame.lastPitchMidi, 1e-6f)
+    }
+
+    @Test
     fun `volume is clamped to 0 until 1`() {
         val scope = ScopeTrace(tracePoints = 4, wavePoints = 4)
         scope.pushPitch(60f, 3f)
@@ -82,6 +95,7 @@ class ScopeTraceTest {
         assertEquals(0, frame.count)
         assertEquals(0, frame.waveCount)
         assertTrue(frame.lastPitchMidi.isNaN())
+        assertTrue(frame.newestPitchMidi.isNaN())
         assertEquals(0f, frame.lastGain, 1e-6f)
     }
 }

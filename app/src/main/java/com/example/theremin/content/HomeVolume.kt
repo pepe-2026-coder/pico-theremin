@@ -17,6 +17,9 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.theremin.audio.SongAssets
 import com.example.theremin.engine.ThereminEngine
 import com.pico.spatial.core.ecs.TransformComponent
@@ -144,9 +147,36 @@ fun HomeVolume() {
 
     // 手部追踪是运行时权限:启动时申请一次,用户允许后进入 Full Space 才能拿到手部数据
     LaunchedEffect(activity) {
-        if (activity != null &&
-            ContextCompat.checkSelfPermission(activity, HAND_TRACKING_PERMISSION) != PackageManager.PERMISSION_GRANTED
-        ) {
+        val granted = activity != null &&
+            ContextCompat.checkSelfPermission(activity, HAND_TRACKING_PERMISSION) == PackageManager.PERMISSION_GRANTED
+        ThereminSession.handTrackingGranted.value = granted
+        if (!granted && activity != null) {
+            ActivityCompat.requestPermissions(
+                activity,
+                arrayOf(HAND_TRACKING_PERMISSION),
+                HAND_TRACKING_REQUEST_CODE,
+            )
+        }
+    }
+
+    // 用户从系统权限框返回时再查一次:允许了就放行,拒绝则主界面显示「未授权 · 重新申请」。
+    // 只在 ON_RESUME 查、不在每次重组里弹窗,免得拒绝后一直被系统框骚扰。
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                ThereminSession.handTrackingGranted.value = activity != null &&
+                    ContextCompat.checkSelfPermission(activity, HAND_TRACKING_PERMISSION) == PackageManager.PERMISSION_GRANTED
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // 面板上的「重新申请权限」入口:自增计数触发一次系统权限框
+    val permissionRetry = ThereminSession.handTrackingRetry.value
+    LaunchedEffect(permissionRetry) {
+        if (permissionRetry > 0 && activity != null) {
             ActivityCompat.requestPermissions(
                 activity,
                 arrayOf(HAND_TRACKING_PERMISSION),

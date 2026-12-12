@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -49,6 +50,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.theremin.audio.NoteNames
+import com.example.theremin.audio.PitchRange
 import com.example.theremin.audio.SongLibrary
 import com.example.theremin.game.GameDifficulty
 import com.example.theremin.game.GameDynamics
@@ -59,6 +61,7 @@ import com.pico.spatial.ui.design.Button
 import com.pico.spatial.ui.design.ButtonDefaults
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
+import kotlinx.coroutines.delay
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -143,7 +146,7 @@ fun GamePanel(
                             onAdjustStart,
                         )
                     }
-                    GameSession.Phase.COUNTDOWN -> CountdownPage(hud, onExit)
+                    GameSession.Phase.COUNTDOWN -> CountdownPage(hud, playMode, onExit)
                     GameSession.Phase.PLAYING -> PlayingPage(hud, playMode, onRestart, onExit)
                     GameSession.Phase.FINISHED -> SummaryPage(hud, playMode, onRestart, onExit)
                 }
@@ -226,6 +229,12 @@ private fun ColumnScope.ReadyPage(
 
     Spacer(Modifier.height(8.dp))
     Text(
+        text = "难度只影响音准容差:宽松 ±30 / 标准 ±20 / 严格 ±10 音分",
+        style = consoleCaptionStyle(),
+        color = ConsoleColor.muted,
+        maxLines = 1,
+    )
+    Text(
         text = if (playMode == GamePlayMode.REAL) {
             "真实演奏:音高按手到天线的距离,右手跟着标尺上的目标环找音"
         } else {
@@ -244,7 +253,7 @@ private fun ColumnScope.ReadyPage(
     if (!hud.playable) {
         Spacer(Modifier.height(6.dp))
         Text(
-            text = "当前音域放不下这首曲子,去控制台的设置页把最低音 / 最高音放宽",
+            text = "当前音域放不下这首曲子:点「调整模式 → 设置」在这里改音域",
             style = consoleCaptionStyle(),
             color = ConsoleColor.danger,
             maxLines = 2,
@@ -286,7 +295,7 @@ private fun ColumnScope.ReadyPage(
         ExitButton(onExit, Modifier.weight(1f).height(GAME_SECONDARY_HEIGHT))
     }
     Spacer(Modifier.height(8.dp))
-    FootHint(hud.hint.ifBlank { "开始后设置会锁定 · 想改先点「调整模式」" })
+    FootHint(hud.hint.ifBlank { "开始后设置会锁定 · 想改先点「调整模式」" }, hud.trackingOk)
 }
 
 /**
@@ -302,13 +311,12 @@ private fun SongSelectCard(hud: GameHud, onClick: () -> Unit) {
     val index = songs.indexOfFirst { it.id == current?.id }
     // 放不下当前音域时直接写在这张卡上,免得选完回准备页才发现开始按钮是灰的
     val subtitle = when {
-        current == null -> "把 .song 放进 assets/songs"
+        current == null -> "曲库为空 · 点开查看说明"
         !hud.playable -> "音域不足 · 去控制台设置页放宽音域"
         else -> String.format(Locale.US, "%s · %.0f BPM", current.composer ?: "本地曲库", current.bpm)
     }
     ClickableSurface(
         onClick = onClick,
-        enabled = songs.isNotEmpty(),
         modifier = Modifier.fillMaxWidth().height(SONG_SELECT_HEIGHT),
     ) {
         Row(
@@ -343,7 +351,11 @@ private fun SongSelectCard(hud: GameHud, onClick: () -> Unit) {
                 )
             }
             Text(
-                text = if (index >= 0) "${index + 1} / ${songs.size}" else "—",
+                text = if (index >= 0) {
+                    String.format(Locale.US, "%02d / %02d", index + 1, songs.size)
+                } else {
+                    "—"
+                },
                 style = PicoTheme.typography.labelSmall.copy(letterSpacing = 0.6.sp),
                 color = ConsoleColor.muted,
                 maxLines = 1,
@@ -424,7 +436,7 @@ private fun ColumnScope.SongPickerPage(
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "把 .song 文件放进 assets/songs",
+                text = "没有可演奏的曲子 · 请安装完整曲库",
                 style = consoleCaptionStyle(),
                 color = ConsoleColor.muted,
                 maxLines = 1,
@@ -472,21 +484,30 @@ private fun SongPickRow(
     onClick: () -> Unit,
 ) {
     val shape = RoundedCornerShape(CONSOLE_TILE_RADIUS)
+    // "选中"和"放不下"是两件事,可能同时成立:选中一首放不下的曲子时不能只剩「已选」,
+    // 那样警告被吞掉、看起来一切正常。这里让"音域不足"优先占配色,并且选中与否都标出来。
+    val warn = !playable
+    val highlight = selected && !warn
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .height(SONG_ROW_HEIGHT)
             .clip(shape)
             .background(
-                if (selected) {
-                    Brush.verticalGradient(listOf(ConsoleColor.brassBright, ConsoleColor.brass))
-                } else {
-                    Brush.verticalGradient(listOf(ConsoleColor.surfaceRaised, ConsoleColor.surface))
+                when {
+                    highlight -> Brush.verticalGradient(listOf(ConsoleColor.brassBright, ConsoleColor.brass))
+                    selected && warn -> Brush.verticalGradient(listOf(ConsoleColor.dangerSurface, ConsoleColor.surface))
+                    else -> Brush.verticalGradient(listOf(ConsoleColor.surfaceRaised, ConsoleColor.surface))
                 },
             )
             .border(
                 1.dp,
-                if (selected) ConsoleColor.brassBright.copy(alpha = 0.9f) else Color.White.copy(alpha = 0.055f),
+                when {
+                    highlight -> ConsoleColor.brassBright.copy(alpha = 0.9f)
+                    selected && warn -> ConsoleColor.danger.copy(alpha = 0.8f)
+                    warn -> ConsoleColor.danger.copy(alpha = 0.3f)
+                    else -> Color.White.copy(alpha = 0.055f)
+                },
                 shape,
             )
             .clickable(role = Role.Button, onClick = onClick)
@@ -499,7 +520,11 @@ private fun SongPickRow(
                 letterSpacing = 0.4.sp,
                 fontFeatureSettings = "tnum",
             ),
-            color = if (selected) ConsoleColor.onBrass.copy(alpha = 0.62f) else ConsoleColor.muted,
+            color = when {
+                highlight -> ConsoleColor.onBrass.copy(alpha = 0.62f)
+                warn -> ConsoleColor.danger.copy(alpha = 0.85f)
+                else -> ConsoleColor.muted
+            },
             maxLines = 1,
         )
         Spacer(Modifier.width(10.dp))
@@ -507,48 +532,60 @@ private fun SongPickRow(
             Text(
                 text = title,
                 style = PicoTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = if (selected) ConsoleColor.onBrass else ConsoleColor.ivory,
+                color = when {
+                    highlight -> ConsoleColor.onBrass
+                    warn -> ConsoleColor.danger
+                    else -> ConsoleColor.ivory
+                },
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = subtitle,
                 style = PicoTheme.typography.labelSmall.copy(fontSize = 11.sp, letterSpacing = 0.1.sp),
-                color = if (selected) ConsoleColor.onBrass.copy(alpha = 0.72f) else ConsoleColor.muted,
+                color = when {
+                    highlight -> ConsoleColor.onBrass.copy(alpha = 0.9f)
+                    warn -> ConsoleColor.danger.copy(alpha = 0.78f)
+                    else -> ConsoleColor.muted
+                },
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        when {
-            selected -> {
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = "已选",
-                    style = PicoTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = ConsoleColor.onBrass,
-                    maxLines = 1,
-                )
-            }
-            !playable -> {
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = "音域不足",
-                    style = PicoTheme.typography.labelSmall.copy(letterSpacing = 0.1.sp, fontSize = 11.sp),
-                    color = ConsoleColor.danger,
-                    maxLines = 1,
-                )
-            }
+        val status = when {
+            selected && warn -> "已选 · 音域不足"
+            selected -> "已选"
+            warn -> "音域不足"
+            else -> null
+        }
+        if (status != null) {
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = status,
+                style = PicoTheme.typography.labelSmall.copy(
+                    fontWeight = if (highlight) FontWeight.SemiBold else FontWeight.Normal,
+                    letterSpacing = 0.1.sp,
+                    fontSize = 11.sp,
+                ),
+                color = when {
+                    highlight -> ConsoleColor.onBrass
+                    else -> ConsoleColor.danger
+                },
+                maxLines = 1,
+            )
         }
     }
 }
 
-/** 倒计时页:3-2-1,同时提示把手放到天线旁。 */
+/** 倒计时页:3-2-1,同时提示按当前演奏模式把手放好。 */
 @Composable
-private fun ColumnScope.CountdownPage(hud: GameHud, onExit: () -> Unit) {
+private fun ColumnScope.CountdownPage(hud: GameHud, playMode: GamePlayMode, onExit: () -> Unit) {
     ConsoleHeader(
         eyebrow = "ARCADE MODE",
         title = "准备",
-        trailing = { StatusPill("3-2-1", live = true) },
+        // 右上角写"难度 · 演奏方式":倒计时是开弹前最后一次确认设置的机会,
+        // 原来的静态「3-2-1」和中间的大数字重复。
+        trailing = { StatusPill("${hud.difficulty.label} · ${playMode.label}", live = false) },
     )
     Spacer(Modifier.weight(1f))
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -594,16 +631,29 @@ private fun ColumnScope.CountdownPage(hud: GameHud, onExit: () -> Unit) {
         }
         Spacer(Modifier.height(6.dp))
         Text(
-            text = "右手放到琴正前方 · 左手抬到音量环上方",
+            // 简单演奏的手势是"右手横移到音符那一栏",不是"放到琴正前方",倒计时提示必须跟着模式走
+            text = if (playMode == GamePlayMode.REAL) {
+                "右手放到琴正前方 · 左手抬到音量环上方"
+            } else {
+                "右手横移到音符所在的那一栏 · 左手抬到音量环上方"
+            },
             style = consoleCaptionStyle(),
             color = ConsoleColor.dim,
             maxLines = 2,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = if (hud.songTitle.isBlank()) "本曲" else "《${hud.songTitle}》",
+            style = PicoTheme.typography.labelSmall.copy(letterSpacing = 0.2.sp, fontSize = 12.sp),
+            color = ConsoleColor.muted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
     Spacer(Modifier.weight(1f))
     ExitButton(onExit, Modifier.fillMaxWidth().height(GAME_SECONDARY_HEIGHT))
     Spacer(Modifier.height(8.dp))
-    FootHint(hud.hint)
+    FootHint(hud.hint, hud.trackingOk)
 }
 
 /** 演奏页:目标音、音分偏差、得分、连击、进度。 */
@@ -665,7 +715,7 @@ private fun ColumnScope.PlayingPage(
                 )
             }
             Text(
-                text = directionText(cents, hud.difficulty),
+                text = directionText(cents, hud.difficulty, hud.currentTargetMidi),
                 style = consoleCaptionStyle(),
                 color = centsColor,
                 maxLines = 1,
@@ -674,7 +724,7 @@ private fun ColumnScope.PlayingPage(
         Column(Modifier.width(104.dp), horizontalAlignment = Alignment.End) {
             Eyebrow("SCORE", color = ConsoleColor.muted)
             Text(
-                text = hud.score.toString(),
+                text = String.format(Locale.US, "%,d", hud.score),
                 modifier = Modifier.graphicsLayer(scaleX = scorePop, scaleY = scorePop),
                 style = PicoTheme.typography.displaySmall.copy(
                     fontSize = 26.sp,
@@ -747,7 +797,7 @@ private fun ColumnScope.PlayingPage(
         ExitButton(onExit, Modifier.weight(1.15f).height(GAME_SECONDARY_HEIGHT))
     }
     Spacer(Modifier.height(8.dp))
-    FootHint(hud.hint.ifBlank { "${playMode.label} · ${hud.difficulty.label} · 只判音准" })
+    FootHint(hud.hint.ifBlank { "${playMode.label} · ${hud.difficulty.label} · 只判音准和音量" }, hud.trackingOk)
 }
 
 /** 结算页:评级、得分、完美/良好/失误、连击和平均偏差,可再来一次。 */
@@ -778,7 +828,14 @@ private fun ColumnScope.SummaryPage(
         eyebrow = "RESULT",
         title = "本曲结束",
         trailing = {
-            if (summary != null) StatusPill("评级 ${summary.rank}", live = summary.hitRatio >= 0.75f)
+            if (summary != null) {
+                // 评级已经在下面用 56sp 的大字盖了章,这里换成"哪首 · 命中率"——
+                // 命中率正是决定评级的那个数,以前一处都没显示。
+                StatusPill(
+                    label = "${hud.songTitle.ifBlank { "本曲" }} · 命中 ${(summary.hitRatio * 100).toInt()}%",
+                    live = summary.hitRatio >= 0.75f,
+                )
+            }
         },
     )
 
@@ -787,8 +844,11 @@ private fun ColumnScope.SummaryPage(
         Text(
             text = summary?.rank ?: "-",
             modifier = Modifier.graphicsLayer(scaleX = rankPop.value, scaleY = rankPop.value),
+            // displaySmall 的行高是 34sp:只改 fontSize 会让 56sp 的字形上下各溢出约 10dp,
+            // 压到标题栏和下面那排读数里,所以行高必须一起给(倒计时页的 84sp 数字也是这么处理的)。
             style = PicoTheme.typography.displaySmall.copy(
                 fontSize = 56.sp,
+                lineHeight = 58.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 0.sp,
             ),
@@ -799,7 +859,7 @@ private fun ColumnScope.SummaryPage(
         Column(Modifier.weight(1f)) {
             Eyebrow("FINAL SCORE", color = ConsoleColor.muted)
             Text(
-                text = (summary?.score ?: 0).toString(),
+                text = String.format(Locale.US, "%,d", summary?.score ?: 0),
                 style = PicoTheme.typography.displaySmall.copy(
                     fontSize = 34.sp,
                     fontWeight = FontWeight.Bold,
@@ -846,7 +906,7 @@ private fun ColumnScope.SummaryPage(
     Spacer(Modifier.height(8.dp))
     ExitButton(onExit, Modifier.fillMaxWidth().height(GAME_SECONDARY_HEIGHT))
     Spacer(Modifier.height(8.dp))
-    FootHint(hud.hint.ifBlank { "${playMode.label} · ${hud.difficulty.label} · 只判音准" })
+    FootHint(hud.hint.ifBlank { "结束游戏后可换曲目和难度 · 再来一次保持当前设置" }, hud.trackingOk)
 }
 
 /**
@@ -864,7 +924,8 @@ private fun ComboTile(combo: Int, pop: Float, modifier: Modifier = Modifier) {
             .clip(shape)
             .background(Brush.verticalGradient(listOf(ConsoleColor.surfaceRaised, ConsoleColor.surface)))
             .border(1.dp, Color.White.copy(alpha = 0.05f), shape)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            // 和 MetricTile 一样用 6dp:8dp 时整格是 52dp,而调用处给的是 48dp,数字底下会被圆角裁掉
+            .padding(horizontal = 14.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.Center,
     ) {
         Text(
@@ -961,16 +1022,10 @@ private fun ColumnScope.AdjustPage(
         maxLines = 2,
     )
     Text(
-        text = "设置:音高标尺、虚拟环境、线性度、明亮度",
+        text = "设置:音域、吸附、音高标尺、虚拟环境、减少震动/闪光、调音",
         style = consoleCaptionStyle(),
         color = ConsoleColor.dim,
         maxLines = 2,
-    )
-    Text(
-        text = "音域在共享控制台的设置页调整",
-        style = PicoTheme.typography.labelSmall.copy(letterSpacing = 0.2.sp, fontSize = 12.sp),
-        color = ConsoleColor.muted,
-        maxLines = 1,
     )
 
     Spacer(Modifier.weight(1f))
@@ -1017,7 +1072,7 @@ private fun ColumnScope.AdjustPage(
     Spacer(Modifier.height(8.dp))
     ExitButton(onExit, Modifier.fillMaxWidth().height(44.dp))
     Spacer(Modifier.height(6.dp))
-    FootHint("完成后回到游戏面板,开始时设置锁定")
+    FootHint("完成后回到游戏面板,开始时设置锁定", hud.trackingOk)
 }
 
 /** 调整模式里的设置页:和自由演奏的设置页同一套控件(音高标尺 / 虚拟环境 / 减少特效 / 线性度 / 明亮度)。 */
@@ -1071,6 +1126,50 @@ private fun ColumnScope.AdjustSettingsPage(onBack: () -> Unit) {
         checked = ThereminSession.virtualEnvironment.value,
     ) { ThereminSession.virtualEnvironment.value = it }
 
+    Spacer(Modifier.height(8.dp))
+    Row(
+        modifier = Modifier.fillMaxWidth().height(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("音域", style = consoleSectionStyle(), color = ConsoleColor.ivory)
+        Spacer(Modifier.weight(1f))
+        Text("两个音至少隔一个八度", style = consoleCaptionStyle(), color = ConsoleColor.muted)
+    }
+    Spacer(Modifier.height(4.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // 音域以前只能回共享控制台改:Stage 里共享窗口已经被最小化,那条路根本够不着,
+        // 而音域放不下曲子会让「开始」直接变灰。在调整模式里补上这两个下拉,现场就能放宽。
+        NoteField(
+            label = "最低音",
+            midi = ThereminSession.lowMidi.value,
+            options = PitchRange.MIN_LOW_MIDI..PitchRange.MAX_LOW_MIDI,
+            modifier = Modifier.weight(1f),
+            height = 44.dp,
+        ) { value ->
+            val (low, high) = PitchRange.clampLow(value, ThereminSession.highMidi.value)
+            ThereminSession.lowMidi.value = low
+            ThereminSession.highMidi.value = high
+        }
+        NoteField(
+            label = "最高音",
+            midi = ThereminSession.highMidi.value,
+            options = PitchRange.MIN_HIGH_MIDI..PitchRange.MAX_HIGH_MIDI,
+            modifier = Modifier.weight(1f),
+            height = 44.dp,
+        ) { value ->
+            val (low, high) = PitchRange.clampHigh(ThereminSession.lowMidi.value, value)
+            ThereminSession.lowMidi.value = low
+            ThereminSession.highMidi.value = high
+        }
+    }
+    Spacer(Modifier.height(4.dp))
+    // 吸附会直接影响真实演奏的判定(音分恒为 0),所以在游戏里也要能看见、能改
+    SwitchRow(
+        title = "吸附到标准音",
+        description = "真实演奏时音分恒为 0,判定会明显变容易",
+        checked = ThereminSession.pitchSnap.value,
+    ) { ThereminSession.setPitchSnap(it) }
+
     Spacer(Modifier.weight(1f))
 
     Row(
@@ -1097,7 +1196,7 @@ private fun ColumnScope.AdjustSettingsPage(onBack: () -> Unit) {
 
     Spacer(Modifier.height(6.dp))
     Text(
-        text = "退出调整模式后这些设置就锁定,下一局开始前还能再调",
+        text = "音高控制方式在演奏面板设置页改 · 退出调整后这些设置锁定",
         style = consoleCaptionStyle(),
         color = ConsoleColor.dim,
         maxLines = 1,
@@ -1167,35 +1266,56 @@ private fun DifficultyButton(
 
 @Composable
 private fun ExitButton(onClick: () -> Unit, modifier: Modifier) {
+    // 危险动作二次确认:第一次按下把文案换成「再按一次结束」,2.6 秒内不按就回弹。
+    // VR 里用手点 48dp 按钮容错本来就差,误触「结束游戏」会直接关掉 Stage、丢掉这一局回到共享空间,
+    // 是全篇最贵的一次误触,不能单击就走。
+    var armed by remember { mutableStateOf(false) }
+    LaunchedEffect(armed) {
+        if (armed) {
+            delay(2600)
+            armed = false
+        }
+    }
     Button(
-        onClick = onClick,
+        onClick = { if (armed) onClick() else armed = true },
         modifier = modifier,
         size = ButtonDefaults.Max,
         shape = RoundedCornerShape(14.dp),
         colors = ButtonDefaults.buttonColors(
-            containerColor = ConsoleColor.dangerSurface,
-            contentColor = ConsoleColor.danger,
+            containerColor = if (armed) ConsoleColor.danger.copy(alpha = 0.9f) else ConsoleColor.dangerSurface,
+            contentColor = if (armed) ConsoleColor.onBrass else ConsoleColor.danger,
         ),
         contentPadding = PaddingValues(horizontal = 16.dp),
     ) {
-        Glyph(GlyphKind.Power, Modifier.size(14.dp), color = ConsoleColor.danger)
+        Glyph(
+            GlyphKind.Power,
+            Modifier.size(14.dp),
+            color = if (armed) ConsoleColor.onBrass else ConsoleColor.danger,
+        )
         Spacer(Modifier.width(10.dp))
         Text(
-            text = "结束游戏",
+            text = if (armed) "再按一次结束" else "结束游戏",
             style = PicoTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-            color = ConsoleColor.danger,
+            color = if (armed) ConsoleColor.onBrass else ConsoleColor.danger,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
 
-/** 底部一行小字提示。 */
+/**
+ * 底部一行小字提示。
+ *
+ * [ok] 是手部追踪的健康状态:以前这盏灯永远呼吸绿,追踪断了游戏还在持续判失误,
+ * 玩家唯一能看到的却是"一切正常"。异常时灯变红、不呼吸。
+ */
 @Composable
-private fun FootHint(text: String) {
+private fun FootHint(text: String, ok: Boolean = true) {
     Row(
-        modifier = Modifier.fillMaxWidth().height(14.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Lamp(on = true, diameter = 6.dp)
+        Lamp(on = ok, diameter = 6.dp, color = if (ok) ConsoleColor.lamp else ConsoleColor.danger)
         Spacer(Modifier.width(7.dp))
         Text(
             text = text,
@@ -1239,7 +1359,7 @@ private fun volumeText(current: Float, target: Float?): String =
     if (target == null) {
         String.format(Locale.US, "%.0f%%", current * 100f)
     } else {
-        String.format(Locale.US, "%.0f / %.0f%%", current * 100f, target * 100f)
+        String.format(Locale.US, "%.0f%% / %.0f%%", current * 100f, target * 100f)
     }
 
 /** 进度条:黄铜到亮黄铜的渐变。 */
@@ -1262,10 +1382,13 @@ private fun ProgressBar(progress: Float, modifier: Modifier) {
 private fun noteName(midi: Int?): String = midi?.let { NoteNames.nameOf(it) } ?: "—"
 
 private fun meanCentsText(cents: Float?): String =
-    if (cents == null || cents.isNaN()) "—" else String.format(Locale.US, "±%.0f¢", cents)
+    // 这是平均绝对偏差(每个音偏离目标多少音分),不是误差范围,所以不写 ±
+    if (cents == null || cents.isNaN()) "—" else String.format(Locale.US, "%.0f¢", cents)
 
-private fun directionText(cents: Float?, difficulty: GameDifficulty): String = when {
-    cents == null -> "等待手部信号"
+private fun directionText(cents: Float?, difficulty: GameDifficulty, targetMidi: Int?): String = when {
+    // 两个音之间本来就没有目标,不要写成"等待手部信号"让玩家以为追踪坏了
+    cents == null && targetMidi != null -> "等待手部信号"
+    cents == null -> "两音之间 · 准备下一音"
     abs(cents) <= difficulty.perfectCents -> "音准很好"
     cents > 0f -> "偏高 · 远离天线"
     else -> "偏低 · 靠近天线"

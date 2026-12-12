@@ -29,6 +29,8 @@ data class GameHud(
     val summary: GameSession.Summary?,
     /** 底部脚注:手部追踪状态之类的提示。 */
     val hint: String = "",
+    /** 手部追踪是否正常;false 时面板底部的指示灯变红,演奏页会给出追踪故障提示。 */
+    val trackingOk: Boolean = true,
     /** 当前左手音量面的高度 0..1。 */
     val volumeLevel: Float = 0f,
     /** 当前目标音要求抬到的音量高度 0..1;都没有目标音时是 null。 */
@@ -43,6 +45,7 @@ data class GameHud(
             now: Float,
             hint: String = "",
             volumeLevel: Float = 0f,
+            trackingOk: Boolean = true,
         ): GameHud {
             if (session == null) {
                 return GameHud(
@@ -61,6 +64,7 @@ data class GameHud(
                     summary = null,
                     hint = hint,
                     volumeLevel = volumeLevel,
+                    trackingOk = trackingOk,
                     targetVolume = null,
                 )
             }
@@ -82,6 +86,7 @@ data class GameHud(
                 summary = session.summary,
                 hint = hint,
                 volumeLevel = volumeLevel,
+                trackingOk = trackingOk,
                 targetVolume = if (active >= 0) session.requiredVolumeOf(active) else null,
             )
         }

@@ -366,13 +366,19 @@ private const val CHEEK_RISE = 0.0015f
  * @param hudPosition 面板在桌面坐标系里的位置(米)。
  */
 /**
- * 挂到场景里的一块面板:附件 id、在桌面坐标系里的位置(米)、绕竖直轴的朝向(弧度)。
+ * 挂到场景里的一块面板:附件 id、位置(米)、绕竖直轴的朝向(弧度)。
  * [yaw] 一般用 [yawFacingUser] 算,让每块面板都转向用户,而不是并排朝同一个方向。
+ *
+ * [worldSpace] 决定 [position] 是哪个坐标系:
+ *  - false(默认)= 桌子本地坐标,面板是桌子 root 的子节点,会跟着桌子一起动。共享空间窗口里桌子从不移动,用这个。
+ *  - true = Stage 世界坐标(原点在用户双脚),面板挂到场景根上,抓桌挪桌子时面板**不动**。
+ *    演奏 HUD 必须用这个:否则用户按提示抓桌调完位置,示波器和演奏面板会被一起搬到头顶/侧后方、跟着转向。
  */
 data class PanelAttachment(
     val id: String,
     val position: Vector3,
     val yaw: Float = 0f,
+    val worldSpace: Boolean = false,
 )
 
 /**
@@ -453,14 +459,25 @@ suspend fun buildThereminRig(
         refs.theater = null
     }
 
-    // 面板挂在桌子上方(控制台在左斜前,动作按钮在正前)
+    // 面板:世界坐标的挂在场景根上(抓桌时不动),桌子本地坐标的挂在桌子 root 下。
+    // 控制台在左斜前,动作按钮在正前。
+    var worldPanelRoot: Entity? = null
     for (panel in panels) {
         val entity = attachments.entity(panel.id) ?: continue
         entity.components[TransformComponent::class.java]?.apply {
             setPosition(panel.position)
             if (panel.yaw != 0f) setQuaternion(Quat(Vector3(0f, 1f, 0f), panel.yaw))
         }
-        root.addChild(entity)
+        if (panel.worldSpace) {
+            // 场景根:一个不动的空节点,面板的本地 Transform 就是世界坐标
+            val panelRoot = worldPanelRoot ?: Entity().also {
+                content.addEntity(it)
+                worldPanelRoot = it
+            }
+            panelRoot.addChild(entity)
+        } else {
+            root.addChild(entity)
+        }
         // 挂上场景之后才显示(Stage 的面板会被提前组合出来,之前一直是藏着的)
         entity.enabled = true
         refs.hud = entity

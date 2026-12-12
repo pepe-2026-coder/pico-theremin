@@ -79,7 +79,12 @@ internal object ConsoleColor {
     /** 主文字:暖象牙;次级文字依次变浅。 */
     val ivory = Color(0xFFF4EBD9)
     val dim = Color(0xFFBCAF9A)
-    val muted = Color(0xFF91836F)
+
+    /**
+     * 辅助文字。原来 #91836F 在读数格底(#2A211A)上只有约 4.4:1,11–12sp 的"状态字"
+     * 在 VR 贴图里会明显发灰;提到 #A1937E 后约 5.2:1。
+     */
+    val muted = Color(0xFFA1937E)
     val faint = Color(0xFF6D6153)
 
     /** 黄铜按钮上的字(近黑)。 */

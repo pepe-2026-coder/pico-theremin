@@ -3,6 +3,8 @@ package com.example.theremin.content
 import android.util.Log
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,12 +16,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,12 +34,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.theremin.audio.NoteNames
@@ -126,8 +133,14 @@ private fun MainPage(onSettings: () -> Unit) {
     val stageOpen = ThereminSession.stageOpen.value
     val demo = ThereminSession.demoEnabled.value
     val tracking = ThereminSession.trackingStatus.value
+    val powerOn = ThereminSession.powerOn.value
+    val granted = ThereminSession.handTrackingGranted.value
+    val trackingBroken = PlayHints.trackingBroken(tracking, granted)
     val navigator = LocalSpatialNavigator.current
     val scope = rememberCoroutineScope()
+    // 自动演示的曲子如果放不进当前音域,演示其实一声不响;状态灯不能还写"演示中"
+    val demoPlayable = SongLibrary.select(ThereminSession.songs.value, ThereminSession.songId.value)
+        ?.transposition(ThereminSession.lowMidi.value, ThereminSession.highMidi.value) != null
 
     Column(modifier = Modifier.fillMaxSize()) {
         ConsoleHeader(
@@ -135,8 +148,14 @@ private fun MainPage(onSettings: () -> Unit) {
             title = "特雷门琴",
             trailing = {
                 StatusPill(
-                    label = if (stageOpen) "演奏中" else if (demo) "演示中" else "待机",
-                    live = stageOpen || demo,
+                    label = when {
+                        stageOpen -> "演奏中"
+                        trackingBroken -> "追踪异常"
+                        demo && !demoPlayable -> "演示静音"
+                        demo -> "演示中"
+                        else -> "待机"
+                    },
+                    live = stageOpen || (demo && demoPlayable),
                 )
             },
         )
@@ -207,22 +226,33 @@ private fun MainPage(onSettings: () -> Unit) {
                 enabled = !stageOpen,
                 modifier = Modifier.weight(1f).height(SECONDARY_HEIGHT),
             ) {
+                // 两行:标题 + 一句副标题。副标题必须换行 —— 之前和标题挤在同一行,
+                // 在 1.75 米外看起来像"游戏模式跟音高与音量…"连成一串,读不出是两个信息。
                 Row(
-                    modifier = Modifier.fillMaxSize().padding(horizontal = 18.dp),
+                    modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = "游戏模式",
-                        style = PicoTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = if (stageOpen) ConsoleColor.dim else ConsoleColor.ivory,
-                        maxLines = 1,
-                    )
-                    Spacer(Modifier.weight(1f))
-                    Text(
-                        text = "跟音高与音量 · 托起音量面击音符",
-                        style = PicoTheme.typography.labelSmall.copy(letterSpacing = 0.4.sp),
-                        color = ConsoleColor.brass.copy(alpha = if (stageOpen) 0.4f else 0.8f),
-                        maxLines = 1,
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+                        Text(
+                            text = "游戏模式",
+                            style = PicoTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (stageOpen) ConsoleColor.dim else ConsoleColor.ivory,
+                            maxLines = 1,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = "跟跑道找音 · 抬左手控音量",
+                            style = PicoTheme.typography.labelSmall.copy(fontSize = 11.sp, letterSpacing = 0.2.sp),
+                            color = ConsoleColor.brass.copy(alpha = if (stageOpen) 0.4f else 0.78f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Glyph(
+                        GlyphKind.ChevronRight,
+                        Modifier.size(12.dp),
+                        color = ConsoleColor.brass.copy(alpha = if (stageOpen) 0.3f else 0.7f),
                     )
                 }
             }
@@ -235,27 +265,40 @@ private fun MainPage(onSettings: () -> Unit) {
                     containerColor = ConsoleColor.surface,
                     contentColor = ConsoleColor.ivory,
                 ),
-                contentPadding = PaddingValues(horizontal = 18.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp),
             ) {
                 Glyph(GlyphKind.Sliders, Modifier.size(16.dp), color = ConsoleColor.brass)
                 Spacer(Modifier.width(10.dp))
-                Text(
-                    text = "设置",
-                    style = PicoTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = ConsoleColor.ivory,
-                )
-                Spacer(Modifier.weight(1f))
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+                    Text(
+                        text = "设置",
+                        style = PicoTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = ConsoleColor.ivory,
+                        maxLines = 1,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "音高控制 · 音域 · 调音",
+                        style = PicoTheme.typography.labelSmall.copy(fontSize = 11.sp, letterSpacing = 0.2.sp),
+                        color = ConsoleColor.muted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 Glyph(GlyphKind.ChevronRight, Modifier.size(12.dp), color = ConsoleColor.muted)
             }
         }
 
         Spacer(Modifier.weight(1f))
 
+        PlayTips()
+
+        Spacer(Modifier.height(12.dp))
         Hairline()
         Spacer(Modifier.height(14.dp))
 
         Row(
-            modifier = Modifier.fillMaxWidth().height(16.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("演示曲目", style = consoleSectionStyle(), color = ConsoleColor.ivory)
@@ -272,13 +315,30 @@ private fun MainPage(onSettings: () -> Unit) {
             modifier = Modifier.fillMaxWidth().height(14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Lamp(on = demo, diameter = 6.dp)
+            // 这盏灯是"整台琴现在能不能出声"的健康灯:追踪断了/没授权/POWER 关了都要灭,不能一律绿着
+            Lamp(
+                on = !trackingBroken && powerOn,
+                diameter = 6.dp,
+                color = if (trackingBroken) ConsoleColor.danger else ConsoleColor.lamp,
+            )
             Spacer(Modifier.width(7.dp))
+            val trackingText = when {
+                granted == false -> "手部追踪未授权 · 点此重新申请"
+                trackingBroken -> "手部追踪 ${PlayHints.trackingLabel(tracking)}"
+                !powerOn -> "POWER OFF · 捏一下拨杆打开"
+                else -> "手部追踪 · ${PlayHints.trackingLabel(tracking)}"
+            }
             Text(
-                text = "手部追踪 · ${trackingLabel(tracking)}",
+                text = trackingText,
+                modifier = Modifier.clickable(
+                    enabled = granted == false,
+                    role = Role.Button,
+                ) { ThereminSession.requestHandTrackingPermission() },
                 style = PicoTheme.typography.labelSmall.copy(letterSpacing = 0.2.sp, fontSize = 13.sp),
-                color = ConsoleColor.muted,
+                color = if (trackingBroken || !powerOn) ConsoleColor.danger.copy(alpha = 0.9f) else ConsoleColor.muted,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                softWrap = false,
             )
             Spacer(Modifier.weight(1f))
             Text(
@@ -289,6 +349,39 @@ private fun MainPage(onSettings: () -> Unit) {
             )
         }
     }
+}
+
+/**
+ * 主界面中间那块留白里的"演奏要领"。
+ *
+ * 主按钮下面和演示曲目之间本来有一大块弹性空白(约 110dp),在 1.75 米外看起来就是空了;
+ * 这里用两行小字把"手怎么放"和"当前音高控制/吸附状态"讲清楚 ——
+ * 后者会实质改变手感(轴模式、吸附),以前只有在设置页里才看得到。
+ */
+@Composable
+private fun PlayTips() {
+    val mode = ThereminSession.pitchControlMode.value
+    val snap = ThereminSession.pitchSnap.value
+    Row(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("演奏要领", style = consoleSectionStyle(), color = ConsoleColor.ivory)
+        Spacer(Modifier.weight(1f))
+        Text(
+            text = "音高控制 ${mode.label} · 吸附${if (snap) "开" else "关"}",
+            style = PicoTheme.typography.labelSmall.copy(fontSize = 12.sp, letterSpacing = 0.2.sp),
+            color = ConsoleColor.brass.copy(alpha = 0.78f),
+            maxLines = 1,
+        )
+    }
+    Spacer(Modifier.height(6.dp))
+    Text(
+        text = "右手伸向右侧音高天线定音高,左手抬到左侧音量环上方发声;双手握拳抓桌可调高度与角度。",
+        style = consoleCaptionStyle(),
+        color = ConsoleColor.muted,
+        maxLines = 2,
+    )
 }
 
 /**
@@ -303,6 +396,17 @@ private fun SettingsPage(onBack: () -> Unit) {
     val pitchPresent = telemetry?.pitchHandPresent == true
     val pitchInRange = telemetry?.pitchInRange == true
     val volumeInRange = telemetry?.volumeInRange == true
+    val mode = ThereminSession.pitchControlMode.value
+    val snap = ThereminSession.pitchSnap.value
+    // 改一个音域端点时,PitchRange 会静默把另一个端点也钳走;用一行提示告诉用户发生了什么,
+    // 否则"点完最高音自己变了"会被当成设置失灵。2.6 秒后自动淡出,不长期占着脚注。
+    var rangeNotice by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(rangeNotice) {
+        if (rangeNotice != null) {
+            delay(2600)
+            rangeNotice = null
+        }
+    }
     // 手不在场或超出感应范围时引擎给出的是上限,不是一次真实读数;面板上显示"静音"和"—"更诚实
     val note = if (pitchInRange) telemetry?.note else null
     val beatText = when {
@@ -364,12 +468,7 @@ private fun SettingsPage(onBack: () -> Unit) {
         Spacer(Modifier.height(12.dp))
 
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            MetricTile("固定 f₁", formatHz(telemetry?.fixedOscillatorHz), Modifier.weight(1f).height(METRIC_HEIGHT))
-            MetricTile("可变 f₂", formatHz(telemetry?.variableOscillatorHz), Modifier.weight(1f).height(METRIC_HEIGHT))
             MetricTile("差频 Δf", beatText, Modifier.weight(1f).height(METRIC_HEIGHT))
-        }
-        Spacer(Modifier.height(6.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             MetricTile(
                 "音高天线",
                 if (pitchInRange) formatCapacitance(telemetry?.pitchCapacitancePF, telemetry?.pitchDistanceM) else "—",
@@ -380,7 +479,19 @@ private fun SettingsPage(onBack: () -> Unit) {
                 if (volumeInRange) formatGain(telemetry?.volumeGain, telemetry?.volumeDistanceM) else "—",
                 Modifier.weight(1f).height(METRIC_HEIGHT),
             )
-            MetricTile("音域", rangeLabel(lowMidi, highMidi), Modifier.weight(1f).height(METRIC_HEIGHT))
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // 第二行放"会改变发声的设置":以前这三格是固定 f₁(常数)和由 Δf 推得出来的 f₂,没有独立信息;
+            // 音域又和页眉右上重复。改成控制方式/吸附/音域,一眼能看出当前手感为什么和上次不同。
+            MetricTile("音高控制", mode.label, Modifier.weight(1f).height(METRIC_HEIGHT))
+            MetricTile("吸附到标准音", if (snap) "开" else "关", Modifier.weight(1f).height(METRIC_HEIGHT))
+            // 音域已经在页眉右上写着了,这一格改报追踪状态(共享主界面之外再看得到一次)
+            MetricTile(
+                "手部追踪",
+                PlayHints.trackingLabel(ThereminSession.trackingStatus.value),
+                Modifier.weight(1f).height(METRIC_HEIGHT),
+            )
         }
 
         Spacer(Modifier.height(8.dp))
@@ -409,9 +520,13 @@ private fun SettingsPage(onBack: () -> Unit) {
                 options = PitchRange.MIN_LOW_MIDI..PitchRange.MAX_LOW_MIDI,
                 modifier = Modifier.weight(1f),
             ) { value ->
-                val (low, high) = PitchRange.clampLow(value, ThereminSession.highMidi.value)
+                val before = ThereminSession.highMidi.value
+                val (low, high) = PitchRange.clampLow(value, before)
                 ThereminSession.lowMidi.value = low
                 ThereminSession.highMidi.value = high
+                if (high != before) {
+                    rangeNotice = "最高音已自动调到 ${NoteNames.nameOf(high)}(音域至少隔一个八度)"
+                }
             }
             NoteField(
                 label = "最高音",
@@ -419,9 +534,13 @@ private fun SettingsPage(onBack: () -> Unit) {
                 options = PitchRange.MIN_HIGH_MIDI..PitchRange.MAX_HIGH_MIDI,
                 modifier = Modifier.weight(1f),
             ) { value ->
-                val (low, high) = PitchRange.clampHigh(ThereminSession.lowMidi.value, value)
+                val before = ThereminSession.lowMidi.value
+                val (low, high) = PitchRange.clampHigh(before, value)
                 ThereminSession.lowMidi.value = low
                 ThereminSession.highMidi.value = high
+                if (low != before) {
+                    rangeNotice = "最低音已自动调到 ${NoteNames.nameOf(low)}(音域至少隔一个八度)"
+                }
             }
         }
 
@@ -442,9 +561,9 @@ private fun SettingsPage(onBack: () -> Unit) {
 
         Spacer(Modifier.height(6.dp))
         Text(
-            text = "三种音高控制与吸附即时生效 · 左手在环上方的高度决定音量",
+            text = rangeNotice ?: "三种音高控制与吸附即时生效 · 左手在环上方的高度决定音量",
             style = consoleCaptionStyle(),
-            color = ConsoleColor.muted,
+            color = if (rangeNotice != null) ConsoleColor.brassBright else ConsoleColor.muted,
             maxLines = 1,
         )
     }
@@ -477,20 +596,26 @@ private fun ColumnScope.PlayPage(onSettings: () -> Unit) {
     val telemetry = ThereminSession.telemetry.value
     val navigator = LocalSpatialNavigator.current
     val scope = rememberCoroutineScope()
+    val powerOn = ThereminSession.powerOn.value
+    val granted = ThereminSession.handTrackingGranted.value
+    val tracking = ThereminSession.trackingStatus.value
+    val hand = ThereminSession.handSource.value
+    val trackingBroken = PlayHints.trackingBroken(tracking, granted)
+    // POWER OFF 时整台琴静音:即使手在感应范围里,也必须显示"静音",不然用户会以为琴坏了
+    val sounding = powerOn && telemetry?.pitchInRange == true
     val pitchInRange = telemetry?.pitchInRange == true
     val volumeInRange = telemetry?.volumeInRange == true
     val note = if (pitchInRange) telemetry?.note else null
-    val tracking = ThereminSession.trackingStatus.value
-    val hand = ThereminSession.handSource.value
-    val gain = telemetry?.volumeGain?.toFloat() ?: 0f
+    val gain = if (volumeInRange) telemetry?.volumeGain?.toFloat() ?: 0f else 0f
     // 没在发声时,主角位置放"静音"而不是一条破折号,免得大字号看起来像占位符坏了
     val noteName = when {
+        !powerOn -> "静音"
         note != null -> "${note.name}${note.octave}"
-        !pitchInRange -> "静音"
-        else -> "—"
+        else -> "静音"
     }
-    val cents = note?.let { String.format(Locale.US, "%+d¢", it.cents) }
+    val cents = if (sounding) note?.let { String.format(Locale.US, "%+d¢", it.cents) } else null
     val hz = when {
+        !powerOn -> "POWER OFF · 捏一下前面板拨杆"
         telemetry == null -> "—"
         !pitchInRange -> "等待右手靠近音高天线"
         else -> String.format(Locale.US, "%.1f Hz", telemetry.beatHz)
@@ -500,7 +625,17 @@ private fun ColumnScope.PlayPage(onSettings: () -> Unit) {
         eyebrow = "LIVE SESSION",
         title = "演奏中",
         titleStyle = PicoTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-        trailing = { StatusPill(if (pitchInRange) "LIVE" else "待命", live = pitchInRange) },
+        trailing = {
+            StatusPill(
+                label = when {
+                    !powerOn -> "POWER OFF"
+                    trackingBroken -> "追踪异常"
+                    pitchInRange -> "LIVE"
+                    else -> "待命"
+                },
+                live = sounding && !trackingBroken,
+            )
+        },
     )
 
     Spacer(Modifier.height(14.dp))
@@ -531,9 +666,9 @@ private fun ColumnScope.PlayPage(onSettings: () -> Unit) {
                         letterSpacing = 0.sp,
                     ),
                     color = when {
+                        !powerOn -> ConsoleColor.muted
                         note != null -> ConsoleColor.ivory
-                        !pitchInRange -> ConsoleColor.muted
-                        else -> ConsoleColor.faint
+                        else -> ConsoleColor.muted
                     },
                     maxLines = 1,
                 )
@@ -554,18 +689,20 @@ private fun ColumnScope.PlayPage(onSettings: () -> Unit) {
             Text(
                 text = hz,
                 style = consoleCaptionStyle(),
-                color = ConsoleColor.dim,
+                color = if (!powerOn) ConsoleColor.danger.copy(alpha = 0.85f) else ConsoleColor.dim,
                 maxLines = 1,
             )
         }
+        // 音量只认"左手在环的正上方":手在侧面时显示"—"而不是 0%,
+        // 0% 会被读成"抬得不够高",而真实含义是"手根本不在环上方",两者的修改动作完全不同。
         Column(
-            modifier = Modifier.width(132.dp).alpha(if (pitchInRange) 1f else 0.5f),
+            modifier = Modifier.width(132.dp).alpha(if (volumeInRange) 1f else 0.5f),
             horizontalAlignment = Alignment.End,
         ) {
             Eyebrow("VOLUME", color = ConsoleColor.muted)
             Spacer(Modifier.height(2.dp))
             Text(
-                text = String.format(Locale.US, "%.0f%%", gain * 100f),
+                text = if (volumeInRange) String.format(Locale.US, "%.0f%%", gain * 100f) else "—",
                 style = PicoTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
                 color = ConsoleColor.ivory,
                 maxLines = 1,
@@ -589,14 +726,40 @@ private fun ColumnScope.PlayPage(onSettings: () -> Unit) {
         )
     }
 
+    Spacer(Modifier.height(10.dp))
+    // 音分数字(比如 "+18¢")不够直观:这里给一条横向音准表,指针偏左偏低、偏右偏高,
+    // 中间绿区是 ±10 音分。开着吸附时指针永远在中间,显示"标准音"。
+    TuningMeter(
+        cents = if (sounding) note?.cents else null,
+        snap = ThereminSession.pitchSnap.value,
+        modifier = Modifier.fillMaxWidth().height(76.dp),
+    )
+
+    Spacer(Modifier.height(10.dp))
+    // 音域位置条:一眼看出"现在弹在音域的哪一段",不用抬头看远处的示波器。
+    // 八度 C 画刻度,当前音是一根亮黄铜竖线。
+    PitchRangeBar(
+        currentMidi = if (sounding) telemetry?.note?.midi else null,
+        lowMidi = ThereminSession.lowMidi.value,
+        highMidi = ThereminSession.highMidi.value,
+        modifier = Modifier.fillMaxWidth().height(76.dp),
+    )
+
     Spacer(Modifier.weight(1f))
 
-    Text(
-        text = "双手握拳抓住桌面 · 调高度与角度",
-        style = consoleCaptionStyle(),
-        color = ConsoleColor.dim,
-        maxLines = 1,
-    )
+    // 底部提示是演奏时唯一能当场读到的引导:按手的位置说下一步,而不是永远写"握拳抓桌"。
+    Row(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = PlayHints.gestureHint(tracking, telemetry, powerOn = powerOn, trackingGranted = granted),
+            style = consoleCaptionStyle(),
+            color = if (trackingBroken || !powerOn) ConsoleColor.danger.copy(alpha = 0.9f) else ConsoleColor.dim,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
     Spacer(Modifier.height(10.dp))
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -648,12 +811,16 @@ private fun ColumnScope.PlayPage(onSettings: () -> Unit) {
         modifier = Modifier.fillMaxWidth().height(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Lamp(on = true, diameter = 6.dp)
+        Lamp(
+            on = !trackingBroken && powerOn,
+            diameter = 6.dp,
+            color = if (trackingBroken) ConsoleColor.danger else ConsoleColor.lamp,
+        )
         Spacer(Modifier.width(7.dp))
         Text(
-            text = "${trackingLabel(tracking)} · $hand",
+            text = "${PlayHints.trackingLabel(tracking)} · $hand",
             style = PicoTheme.typography.labelSmall.copy(letterSpacing = 0.2.sp, fontSize = 13.sp),
-            color = ConsoleColor.muted,
+            color = if (trackingBroken) ConsoleColor.danger.copy(alpha = 0.9f) else ConsoleColor.muted,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -676,6 +843,23 @@ private fun ColumnScope.PlayPage(onSettings: () -> Unit) {
 private fun PlaySettingsPage(onBack: () -> Unit) {
     val lowMidi = ThereminSession.lowMidi.value
     val highMidi = ThereminSession.highMidi.value
+    val navigator = LocalSpatialNavigator.current
+    val scope = rememberCoroutineScope()
+    // 设置页也要能看到实时读数:调线性度/明亮度/吸附时,主要参照就是"当前音名和音量",
+    // 以前这一页只有右上角的音域,调完只能靠耳朵猜。
+    val telemetry = ThereminSession.telemetry.value
+    val powerOn = ThereminSession.powerOn.value
+    val note = if (powerOn && telemetry?.pitchInRange == true) telemetry.note else null
+    val liveText = when {
+        !powerOn -> "POWER OFF"
+        note != null -> "${note.name}${note.octave} ${String.format(Locale.US, "%+d¢", note.cents)}"
+        else -> "静音"
+    }
+    val volumeText = if (telemetry?.volumeInRange == true) {
+        String.format(Locale.US, "音量 %.0f%%", (telemetry.volumeGain * 100).coerceIn(0.0, 100.0))
+    } else {
+        "音量 —"
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
@@ -707,23 +891,29 @@ private fun PlaySettingsPage(onBack: () -> Unit) {
                 Text("设置", style = consoleTitleStyle(), color = ConsoleColor.ivory, maxLines = 1)
             }
             Column(horizontalAlignment = Alignment.End) {
-                Eyebrow("RANGE", color = ConsoleColor.muted)
+                Eyebrow("LIVE", color = ConsoleColor.muted)
                 Spacer(Modifier.height(3.dp))
                 Text(
-                    text = rangeLabel(lowMidi, highMidi),
+                    text = liveText,
                     style = PicoTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = ConsoleColor.brassBright,
+                    color = if (note != null) ConsoleColor.brassBright else ConsoleColor.muted,
+                    maxLines = 1,
+                )
+                Text(
+                    text = volumeText,
+                    style = PicoTheme.typography.labelSmall.copy(fontSize = 10.sp, letterSpacing = 0.2.sp),
+                    color = ConsoleColor.muted,
                     maxLines = 1,
                 )
             }
         }
 
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
 
         // 音高控制方式放在最上面:演奏中想换"量哪段距离"时,第一眼就能点到
         PitchModeRow()
 
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(4.dp))
 
         // 吸附:打开后发声音高吸到最近的半音(标准音高),和自由演奏的状态是同一个
         SwitchRow(
@@ -732,10 +922,10 @@ private fun PlaySettingsPage(onBack: () -> Unit) {
             checked = ThereminSession.pitchSnap.value,
         ) { ThereminSession.setPitchSnap(it) }
 
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(4.dp))
 
         Row(
-            modifier = Modifier.fillMaxWidth().height(16.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("显示", style = consoleSectionStyle(), color = ConsoleColor.ivory)
@@ -759,7 +949,7 @@ private fun PlaySettingsPage(onBack: () -> Unit) {
         Spacer(Modifier.weight(1f))
 
         Row(
-            modifier = Modifier.fillMaxWidth().height(16.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("调音", style = consoleSectionStyle(), color = ConsoleColor.ivory)
@@ -780,9 +970,31 @@ private fun PlaySettingsPage(onBack: () -> Unit) {
             valueText = String.format(Locale.US, "%.1f", ThereminSession.brightness.value),
         ) { ThereminSession.brightness.value = it }
 
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(4.dp))
+        // 设置页也留一个退出入口:以前要"返回 → 结束演奏"两次,加上从演奏页进来就是三次
+        Button(
+            onClick = { requestStop(navigator, scope) },
+            modifier = Modifier.fillMaxWidth().height(40.dp),
+            size = ButtonDefaults.Max,
+            shape = RoundedCornerShape(12.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = ConsoleColor.dangerSurface,
+                contentColor = ConsoleColor.danger,
+            ),
+            contentPadding = PaddingValues(horizontal = 14.dp),
+        ) {
+            Glyph(GlyphKind.Power, Modifier.size(13.dp), color = ConsoleColor.danger)
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = "结束演奏",
+                style = PicoTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = ConsoleColor.danger,
+            )
+        }
+
+        Spacer(Modifier.height(4.dp))
         Text(
-            text = "吸附只改发声 · 虚拟环境只切剧院与真实房间",
+            text = "音域 ${rangeLabel(lowMidi, highMidi)} · 在共享控制台设置页调整",
             style = consoleCaptionStyle(),
             color = ConsoleColor.dim,
             maxLines = 1,
@@ -813,6 +1025,193 @@ private fun VolumeMeter(gain: Float, modifier: Modifier = Modifier) {
     }
 }
 
+/**
+ * 横向音准表:中间 0 音分,左 −50¢、右 +50¢,指针随音分偏移。
+ *
+ * 大号音名旁边的 "+18¢" 要读才知道偏多少;这条表能一眼看出往哪边偏、偏多少。
+ * 中间 ±10¢ 的绿区就是"很准"。开着吸附时发声被量化到标准音,指针停在正中,写"标准音"。
+ * 手不在范围里(或 POWER OFF)时整块压成待命态,不拿 0 假装很准。
+ */
+@Composable
+private fun TuningMeter(
+    cents: Int?,
+    snap: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val active = cents != null
+    val value = cents ?: 0
+    val accent = when {
+        !active -> ConsoleColor.muted
+        snap || kotlin.math.abs(value) <= 10 -> ConsoleColor.lamp
+        kotlin.math.abs(value) <= 25 -> ConsoleColor.brassBright
+        else -> ConsoleColor.danger
+    }
+    val shape = RoundedCornerShape(CONSOLE_TILE_RADIUS)
+    Column(
+        modifier = modifier
+            .clip(shape)
+            .background(Brush.verticalGradient(listOf(ConsoleColor.surfaceRaised, ConsoleColor.surface)))
+            .border(1.dp, Color.White.copy(alpha = 0.05f), shape)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("音准", style = consoleSectionStyle(), color = ConsoleColor.dim)
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = when {
+                    !active -> "—"
+                    snap -> "标准音"
+                    else -> String.format(Locale.US, "%+d¢", value)
+                },
+                style = consoleValueStyle().copy(fontSize = 15.sp, fontWeight = FontWeight.Bold),
+                color = accent,
+                maxLines = 1,
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = when {
+                    !active -> "等待发声"
+                    snap -> "吸附已打开"
+                    kotlin.math.abs(value) <= 10 -> "很准"
+                    value > 0 -> "偏高 · 手远离天线"
+                    else -> "偏低 · 手靠近天线"
+                },
+                style = consoleCaptionStyle(),
+                color = if (active) accent.copy(alpha = 0.85f) else ConsoleColor.muted,
+                maxLines = 1,
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        Canvas(Modifier.fillMaxWidth().height(14.dp)) {
+            val h = size.height
+            val cy = h / 2f
+            val radius = CornerRadius(h / 2f)
+            drawRoundRect(Color.White.copy(alpha = 0.07f), size = size, cornerRadius = radius)
+            // ±10 音分的准区(中间 20% 宽)
+            drawRoundRect(
+                color = ConsoleColor.lamp.copy(alpha = if (active) 0.16f else 0.06f),
+                topLeft = Offset(size.width * 0.40f, 0f),
+                size = Size(size.width * 0.20f, h),
+            )
+            // 刻度:−50 / −25 / 0 / +25 / +50 音分
+            for (step in -2..2) {
+                val x = size.width * (0.5f + step * 0.25f)
+                val isCenter = step == 0
+                drawLine(
+                    color = if (isCenter) ConsoleColor.brass.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.16f),
+                    start = Offset(x, if (isCenter) 0f else h * 0.28f),
+                    end = Offset(x, if (isCenter) h else h * 0.72f),
+                    strokeWidth = if (isCenter) 1.5f else 1f,
+                )
+            }
+            if (active) {
+                val normalized = (0.5f + value / 100f).coerceIn(0.02f, 0.98f)
+                val x = size.width * normalized
+                // 指针:一根竖条 + 顶端一颗圆点
+                drawLine(
+                    color = accent,
+                    start = Offset(x, -1f),
+                    end = Offset(x, h + 1f),
+                    strokeWidth = 2.5.dp.toPx(),
+                )
+                drawCircle(accent, radius = 3.dp.toPx(), center = Offset(x, cy))
+                drawCircle(Color.White.copy(alpha = 0.65f), radius = 1.2.dp.toPx(), center = Offset(x, cy - 1.dp.toPx()))
+            }
+        }
+        Spacer(Modifier.height(3.dp))
+        Row(Modifier.fillMaxWidth()) {
+            Text("-50¢", style = captionTiny(), color = ConsoleColor.faint, maxLines = 1)
+            Spacer(Modifier.weight(1f))
+            Text("0", style = captionTiny(), color = ConsoleColor.brass.copy(alpha = 0.8f), maxLines = 1)
+            Spacer(Modifier.weight(1f))
+            Text("+50¢", style = captionTiny(), color = ConsoleColor.faint, maxLines = 1)
+        }
+    }
+}
+
+/** 音准表两端的小刻度字(9sp,不参与主要阅读)。 */
+@Composable
+private fun captionTiny() =
+    PicoTheme.typography.labelSmall.copy(fontSize = 9.sp, letterSpacing = 0.2.sp)
+
+/**
+ * 音域位置条:横轴是当前音域(左低右高),每个八度 C 一道刻度,当前音是一根亮黄铜竖线。
+ *
+ * 演奏时想知道"现在弹到音域哪一段"要抬头看远处的示波器;这条放在演奏面板里,
+ * 手边就能看到。手没发声时只显示音域两端,不拿旧位置骗人。
+ */
+@Composable
+private fun PitchRangeBar(
+    currentMidi: Int?,
+    lowMidi: Int,
+    highMidi: Int,
+    modifier: Modifier = Modifier,
+) {
+    val span = (highMidi - lowMidi).coerceAtLeast(1)
+    val shape = RoundedCornerShape(CONSOLE_TILE_RADIUS)
+    Column(
+        modifier = modifier
+            .clip(shape)
+            .background(Brush.verticalGradient(listOf(ConsoleColor.surfaceRaised, ConsoleColor.surface)))
+            .border(1.dp, Color.White.copy(alpha = 0.05f), shape)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("音域位置", style = consoleSectionStyle(), color = ConsoleColor.dim)
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = currentMidi?.let { NoteNames.nameOf(it) } ?: "—",
+                style = consoleValueStyle().copy(fontSize = 15.sp, fontWeight = FontWeight.Bold),
+                color = if (currentMidi != null) ConsoleColor.ivory else ConsoleColor.muted,
+                maxLines = 1,
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = rangeLabel(lowMidi, highMidi),
+                style = consoleCaptionStyle(),
+                color = ConsoleColor.muted,
+                maxLines = 1,
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        Canvas(Modifier.fillMaxWidth().height(16.dp)) {
+            val h = size.height
+            val radius = CornerRadius(h / 2f)
+            drawRoundRect(Color.White.copy(alpha = 0.07f), size = size, cornerRadius = radius)
+            // 每个八度 C 一道刻度(太密时不需要,48 个半音里只有 4~5 个 C)
+            for (midi in lowMidi..highMidi) {
+                if (midi % 12 != 0) continue
+                val x = size.width * (midi - lowMidi).toFloat() / span
+                drawLine(
+                    color = ConsoleColor.brass.copy(alpha = 0.45f),
+                    start = Offset(x, 2f),
+                    end = Offset(x, h - 2f),
+                    strokeWidth = 1.2.dp.toPx(),
+                )
+            }
+            currentMidi?.let { midi ->
+                val x = size.width * ((midi - lowMidi).toFloat() / span).coerceIn(0f, 1f)
+                drawLine(
+                    color = ConsoleColor.brassBright,
+                    start = Offset(x, -1f),
+                    end = Offset(x, h + 1f),
+                    strokeWidth = 2.5.dp.toPx(),
+                )
+                drawCircle(ConsoleColor.brassBright, radius = 3.dp.toPx(), center = Offset(x, h / 2f))
+                drawCircle(Color.White.copy(alpha = 0.6f), radius = 1.2.dp.toPx(), center = Offset(x + 0.5f, h / 2f - 0.8f))
+            }
+        }
+        Spacer(Modifier.height(3.dp))
+        Row(Modifier.fillMaxWidth()) {
+            Text(NoteNames.nameOf(lowMidi), style = captionTiny(), color = ConsoleColor.faint, maxLines = 1)
+            Spacer(Modifier.weight(1f))
+            Text(NoteNames.nameOf(highMidi), style = captionTiny(), color = ConsoleColor.faint, maxLines = 1)
+        }
+    }
+}
+
 /** 曲目卡:标题 + 作曲家/速度,右侧是序号;只有一首时不可点。 */
 @Composable
 private fun SongCard() {
@@ -820,11 +1219,15 @@ private fun SongCard() {
     val current = SongLibrary.select(songs, ThereminSession.songId.value)
     val index = songs.indexOfFirst { it.id == current?.id }
     var open by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(CONSOLE_TILE_RADIUS)
-    val subtitle = current?.let { song ->
-        val composer = song.composer ?: "本地曲库"
-        String.format(Locale.US, "%s · %.0f BPM", composer, song.bpm)
-    } ?: "把 .song 放进 assets/songs"
+    val lowMidi = ThereminSession.lowMidi.value
+    val highMidi = ThereminSession.highMidi.value
+    // 放不进当前音域的曲子演示时一声不响:在卡上直接说明,别让用户去猜"为什么没声音"
+    val playable = current?.transposition(lowMidi, highMidi) != null
+    val subtitle = when {
+        current == null -> "把 .song 放进 assets/songs"
+        !playable -> "音域不足 · ${rangeLabel(lowMidi, highMidi)} 演示会静音"
+        else -> String.format(Locale.US, "%s · %.0f BPM", current.composer ?: "本地曲库", current.bpm)
+    }
 
     Box {
         ClickableSurface(
@@ -858,7 +1261,7 @@ private fun SongCard() {
                     Text(
                         text = subtitle,
                         style = consoleCaptionStyle(),
-                        color = ConsoleColor.muted,
+                        color = if (current != null && !playable) ConsoleColor.danger else ConsoleColor.muted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -878,8 +1281,10 @@ private fun SongCard() {
         if (open) {
             Menu(onDismissRequest = { open = false }, hasScrollIndicator = songs.size > 6) {
                 songs.forEach { song ->
+                    // 每首也标出放不放得下当前音域
+                    val fits = song.transposition(lowMidi, highMidi) != null
                     MenuItem(
-                        title = { Text(song.title) },
+                        title = { Text(if (fits) song.title else "${song.title} · 音域不足") },
                         contentColors = MenuItemDefaults.menuItemColors(
                             containerColor = Color.Transparent,
                             titleColor = ConsoleColor.onBrass,
@@ -917,7 +1322,7 @@ private fun DemoSwitchRow(demo: Boolean, onDemoChange: (Boolean) -> Unit) {
 private fun PitchModeRow() {
     val selected = ThereminSession.pitchControlMode.value
     Row(
-        modifier = Modifier.fillMaxWidth().height(PITCH_MODE_HEIGHT),
+        modifier = Modifier.fillMaxWidth().heightIn(min = PITCH_MODE_HEIGHT),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -934,7 +1339,9 @@ private fun PitchModeRow() {
                 hint = mode.hint,
                 selected = mode == selected,
                 onClick = { ThereminSession.setPitchControlMode(mode) },
-                modifier = Modifier.weight(1f).fillMaxHeight(),
+                // 用 min 高度而不是 fillMaxHeight:这一行的高度是自适应的,
+                // fillMaxHeight 会把三格拉满整个剩余空间。
+                modifier = Modifier.weight(1f).heightIn(min = PITCH_MODE_HEIGHT),
             )
         }
     }
@@ -948,8 +1355,18 @@ internal fun SwitchRow(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
 ) {
+    // 整行都能点:VR 里用手指点开关本体(约 20×44dp)比点整行难得多。
+    // 点开关本体时由 Switch 自己消费,不会和整行重复触发。
+    // 高度用 heightIn 而不是固定 height:两行字(标题 + 说明)的行高由字体决定,
+    // 写死 44dp 时在演奏面板(没有 ScaledDensity)里会装不下、文字溢到下一行上。
+    val shape = RoundedCornerShape(10.dp)
     Row(
-        modifier = Modifier.fillMaxWidth().height(44.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .padding(vertical = 2.dp)
+            .clip(shape)
+            .clickable(role = Role.Switch) { onCheckedChange(!checked) },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
@@ -967,6 +1384,7 @@ internal fun SwitchRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        Spacer(Modifier.width(10.dp))
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
@@ -980,20 +1398,25 @@ internal fun SwitchRow(
     }
 }
 
-/** 音域下拉框:上面小标签、下面音名 + 频率,右侧一个下拉箭头。 */
+/**
+ * 音域下拉框:上面小标签、下面音名 + 频率,右侧一个下拉箭头。
+ *
+ * [height] 可以让更紧凑的页面(游戏调整设置页)把它压矮一点,默认还是共享设置页用的 52dp。
+ */
 @Composable
-private fun NoteField(
+internal fun NoteField(
     label: String,
     midi: Int,
     options: IntRange,
     modifier: Modifier = Modifier,
+    height: Dp = FIELD_HEIGHT,
     onSelect: (Int) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
     Box(modifier) {
         ClickableSurface(
             onClick = { open = true },
-            modifier = Modifier.fillMaxWidth().height(FIELD_HEIGHT),
+            modifier = Modifier.fillMaxWidth().height(height),
         ) {
             Row(
                 modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp),
@@ -1100,25 +1523,12 @@ private fun requestStop(navigator: SpatialNavigator, scope: CoroutineScope) {
     }
 }
 
-/** 把 SDK 的英文追踪状态翻成面板上能读的中文,免得脚注里冒出一串大写下划线。 */
-private fun trackingLabel(status: String): String = when {
-    status.isBlank() -> "未启动"
-    status.contains("STARTED", ignoreCase = true) -> "追踪中"
-    status.contains("PENDING", ignoreCase = true) -> "共享空间待命"
-    status.contains("UNSUPPORTED", ignoreCase = true) -> "不可用"
-    status.contains("SUPPORTED", ignoreCase = true) -> "可用"
-    else -> status
-}
-
 /** 例如 "C3 · 130.8 Hz"。 */
 private fun noteText(midi: Int): String =
     String.format(Locale.US, "%s · %.1f Hz", NoteNames.nameOf(midi), NoteNames.hzFromMidi(midi))
 
 private fun rangeLabel(lowMidi: Int, highMidi: Int): String =
     "${NoteNames.nameOf(lowMidi)} – ${NoteNames.nameOf(highMidi)}"
-
-private fun formatHz(hz: Double?): String =
-    if (hz == null) "—" else String.format(Locale.US, "%,.1f Hz", hz)
 
 private fun formatCapacitance(capacitancePF: Double?, distanceM: Float?): String {
     if (capacitancePF == null || distanceM == null || !distanceM.isFinite()) return "—"

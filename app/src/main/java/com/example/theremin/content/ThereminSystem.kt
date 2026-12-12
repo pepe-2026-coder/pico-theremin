@@ -737,7 +737,13 @@ class ThereminSystem : System() {
 
     private companion object {
         const val TAG = "Theremin"
-        const val TELEMETRY_INTERVAL_S = 0.1f
+
+        /**
+         * 遥测发布间隔:30 Hz,和示波器面板(33 ms)与游戏快照对齐。
+         * 原来是 100 ms,演奏面板的大音名/音分/音量条会比示波器慢半拍,
+         * 同一只手在两块面板上显示不同时刻的读数。
+         */
+        const val TELEMETRY_INTERVAL_S = 0.033f
         const val LOG_INTERVAL_S = 0.5f
         const val MOVE_EPSILON_M = 0.0005f
 

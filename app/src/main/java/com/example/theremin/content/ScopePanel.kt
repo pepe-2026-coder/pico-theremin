@@ -86,20 +86,35 @@ fun ScopePanel() {
             tick++
         }
     }
+    // 只在 Stage 真正打开后才声明面板,但第一帧仍可能没有遥测
     val frame = remember(tick) { ThereminSession.engine?.scope?.snapshot() }
     val lowMidi = ThereminSession.lowMidi.value
     val highMidi = ThereminSession.highMidi.value
     val gain = frame?.lastGain ?: 0f
-    val pitch = frame?.lastPitchMidi ?: Float.NaN
-    val hasPitch = !pitch.isNaN()
+    val telemetry = ThereminSession.telemetry.value
+    val tracking = ThereminSession.trackingStatus.value
+    val granted = ThereminSession.handTrackingGranted.value
+    val powerOn = ThereminSession.powerOn.value
+    val volumeInRange = telemetry?.volumeInRange == true
+    // 用"最新一帧"判断此刻是否在发声:lastPitch 会往回找几秒前的音,手拿开后它仍然非 NaN,
+    // 右上角会一直显示一个精确到音分的旧读数(看起来像琴卡住了)。
+    val pitch = frame?.newestPitchMidi ?: Float.NaN
+    val hasPitch = powerOn && !pitch.isNaN()
     val note = if (hasPitch) NoteNames.nearest(NoteNames.hzFromMidi(pitch.toDouble())) else null
-    val noteName = note?.let { "${it.name}${it.octave}" } ?: "待命"
+    val noteName = when {
+        !powerOn -> "电源关"
+        note != null -> "${note.name}${note.octave}"
+        else -> "待命"
+    }
     val cents = note?.let { String.format(Locale.US, "%+d¢", it.cents) } ?: ""
+    val hint = PlayHints.gestureHint(tracking, telemetry, powerOn = powerOn, trackingGranted = granted)
     val caption = when {
-        !hasPitch -> "等待右手靠近音高天线"
-        else -> "${
+        !powerOn -> "POWER OFF · 捏一下前面板拨杆"
+        hasPitch -> "${
             String.format(Locale.US, "%.1f Hz", NoteNames.hzFromMidi(pitch.toDouble()))
-        } · 音量 ${String.format(Locale.US, "%.0f%%", gain * 100f)}"
+        } · 音量 ${if (volumeInRange) String.format(Locale.US, "%.0f%%", gain * 100f) else "—"}"
+        // 没发声时这行只报追踪状态,操作提示交给轨迹中央那一行,不重复说同一件事
+        else -> "手部追踪 · ${PlayHints.trackingLabel(tracking)}"
     }
 
     InstrumentTheme {
@@ -118,7 +133,11 @@ fun ScopePanel() {
                                     fontWeight = FontWeight.Bold,
                                     letterSpacing = 0.sp,
                                 ),
-                                color = if (hasPitch) ConsoleColor.ivory else ConsoleColor.faint,
+                                color = when {
+                                    !powerOn -> ConsoleColor.muted
+                                    hasPitch -> ConsoleColor.ivory
+                                    else -> ConsoleColor.faint
+                                },
                                 maxLines = 1,
                             )
                             if (cents.isNotEmpty()) {
@@ -138,7 +157,7 @@ fun ScopePanel() {
                         Text(
                             text = caption,
                             style = consoleCaptionStyle(),
-                            color = ConsoleColor.muted,
+                            color = if (!powerOn) ConsoleColor.danger.copy(alpha = 0.85f) else ConsoleColor.muted,
                             maxLines = 1,
                         )
                     }
@@ -148,19 +167,26 @@ fun ScopePanel() {
             Spacer(Modifier.height(12.dp))
 
             Row(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                // 音量柱的亮度要跟"左手在不在环上方"走:原来跟着右手有没有音高,维度不对
                 VolumeColumn(
-                    modifier = Modifier.width(VOLUME_COLUMN_WIDTH).fillMaxHeight().alpha(if (hasPitch) 1f else 0.5f),
-                    gain = gain,
+                    modifier = Modifier.width(VOLUME_COLUMN_WIDTH).fillMaxHeight().alpha(if (volumeInRange) 1f else 0.5f),
+                    gain = if (volumeInRange) gain else 0f,
                 )
                 Spacer(Modifier.width(12.dp))
                 Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
                     PitchTrace(Modifier.fillMaxSize(), frame, lowMidi, highMidi)
                     if (!hasPitch) {
+                        // 空态只留这一处,文案按"权限/追踪 → 手的位置"分档(和演奏面板同一套判断)
                         Text(
-                            text = "等待手部信号",
+                            text = hint,
                             style = consoleCaptionStyle(),
-                            color = ConsoleColor.muted,
-                            modifier = Modifier.align(Alignment.Center),
+                            color = if (PlayHints.trackingBroken(tracking, granted) || !powerOn) {
+                                ConsoleColor.danger.copy(alpha = 0.85f)
+                            } else {
+                                ConsoleColor.muted
+                            },
+                            modifier = Modifier.align(Alignment.Center).padding(horizontal = 24.dp),
+                            maxLines = 2,
                         )
                     }
                 }

@@ -71,6 +71,15 @@ class ThereminEngine(context: Context) {
         private set
 
     /**
+     * 面板读数用的"右手在感应范围内"。
+     *
+     * 声音那边本来就有 15 cm 的渐变门限(见 [RANGE_MARGIN_M]),但面板的 `pitchInRange` 原来是硬阈值:
+     * 手停在感应范围边界上时,每 100 ms 一帧的遥测会让音名和"静音"来回切、44sp 的大字一直闪。
+     * 这里给它 3 cm 迟滞(进入看 far,退出看 far + 3 cm),只影响面板状态,不影响发声门限。
+     */
+    private var panelPitchInRange: Boolean = false
+
+    /**
      * 游戏"简单演奏"的音高覆盖(Hz):非 null 时声音用它对应的音,而不是手到天线的距离。
      * 由 GameSystem 每帧写入;真实演奏 / 自由演奏时保持 null。
      */
@@ -211,6 +220,15 @@ class ThereminEngine(context: Context) {
         }
         // 游戏简单演奏:手不在琴正前方那块区域里时也静音(音高覆盖值会留着,免得手一抖就换音)
         synth.rangeGate = baseGate * (pitchGateOverride?.coerceIn(0.0, 1.0) ?: 1.0)
+
+        // 面板状态:带 3 cm 迟滞,手停在感应范围边界上时音名不会一帧真一帧假
+        val pitchFar = circuit.pitchFarM
+        panelPitchInRange = when {
+            right == null -> false
+            pitchDistanceM <= pitchFar -> true
+            panelPitchInRange -> pitchDistanceM <= pitchFar + PANEL_RANGE_HYSTERESIS_M
+            else -> false
+        }
     }
 
     /** 开启或停止发声。停止时音频线程会退出并释放 AudioTrack。 */
@@ -225,6 +243,9 @@ class ThereminEngine(context: Context) {
     private companion object {
         /** 超出最远端多少米后完全静音。 */
         const val RANGE_MARGIN_M = 0.15f
+
+        /** 面板"在感应范围内"的迟滞(米):越过 far 再多 3 cm 才算离开,防止边界闪烁。 */
+        const val PANEL_RANGE_HYSTERESIS_M = 0.03f
     }
 
     /** 面板显示用的遥测数据。 */
@@ -247,7 +268,7 @@ class ThereminEngine(context: Context) {
             volumeDistanceM = volumeDistanceM,
             pitchHandPresent = rightHand != null,
             volumeHandPresent = leftHand != null,
-            pitchInRange = rightHand != null && pitch <= circuit.pitchFarM,
+            pitchInRange = panelPitchInRange,
             volumeInRange = volumeActive,
         )
     }
