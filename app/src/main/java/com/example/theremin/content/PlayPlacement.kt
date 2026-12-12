@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.util.Log
 import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.ecs.TransformComponent
+import com.example.theremin.engine.PitchControlMode
 import com.example.theremin.engine.ThereminLayout
 import com.pico.spatial.core.math.EulerAngles
 import com.pico.spatial.core.math.Quat
@@ -111,6 +112,12 @@ object PlayPlacement {
     /** 当前记录的键:yaw 是弧度,和 `Quat` 一致。 */
     private const val KEY_TABLE_POSE = "playTablePose2"
 
+    /** 演奏 Stage 显示虚拟环境(剧院)还是真实房间。 */
+    private const val KEY_VIRTUAL_ENVIRONMENT = "playVirtualEnvironment"
+
+    /** 音高控制方式(真实距离 / X 轴 / Y 轴)。 */
+    private const val KEY_PITCH_CONTROL_MODE = "pitchControlMode"
+
     /** 旧记录的键:yaw 当时把 SDK 的度数直接当弧度用了,朝向不可信,只拿回位置和高度。 */
     private const val KEY_TABLE_POSE_LEGACY = "playTablePose"
 
@@ -150,6 +157,37 @@ object PlayPlacement {
             return
         }
         prefs.edit().putFloat(KEY_INSTRUMENT_STRETCH, ThereminLayout.clampStretch(stretch)).apply()
+    }
+
+    /** 上次选的虚拟环境开关;没有记录默认开(完整剧院)。 */
+    fun loadVirtualEnvironment(): Boolean =
+        prefs()?.getBoolean(KEY_VIRTUAL_ENVIRONMENT, true) ?: true
+
+    fun saveVirtualEnvironment(show: Boolean) {
+        val prefs = prefs()
+        if (prefs == null) {
+            Log.w(TAG, "no context; virtual environment not saved")
+            return
+        }
+        prefs.edit().putBoolean(KEY_VIRTUAL_ENVIRONMENT, show).apply()
+    }
+
+    /**
+     * 上次选的音高控制方式;没有记录、或者记录里是一个已经删掉的枚举名,
+     * 都回到默认的「真实距离」,不能因为一个坏字符串就让设置页读不出来。
+     */
+    fun loadPitchControlMode(): PitchControlMode {
+        val raw = prefs()?.getString(KEY_PITCH_CONTROL_MODE, null) ?: return PitchControlMode.DEFAULT
+        return runCatching { PitchControlMode.valueOf(raw) }.getOrDefault(PitchControlMode.DEFAULT)
+    }
+
+    fun savePitchControlMode(mode: PitchControlMode) {
+        val prefs = prefs()
+        if (prefs == null) {
+            Log.w(TAG, "no context; pitch control mode not saved")
+            return
+        }
+        prefs.edit().putString(KEY_PITCH_CONTROL_MODE, mode.name).apply()
     }
 
     fun save(pose: TablePose) {

@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -490,4 +491,56 @@ internal fun ClickableSurface(
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         content = content,
     )
+}
+
+/**
+ * 并排三选一里的一格(音高控制方式用)。
+ *
+ * 选中的那一格是实心黄铜 + 近黑字,没选的是和下拉框一样的"挖进去的读数格",
+ * 一眼能看出当前是哪个、另外两个也能直接点 —— 比下拉框少一次点开、也不用 SegmentControl
+ * (那个控件在真机上会让整块附件面板不显示,见 AGENTS.md)。
+ * 每格两行:上面是选项名,下面一行小字说明它量的是哪段距离。
+ */
+@Composable
+internal fun ChoiceChip(
+    label: String,
+    hint: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(CONSOLE_TILE_RADIUS)
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(
+                if (selected) {
+                    Brush.verticalGradient(listOf(ConsoleColor.brassBright, ConsoleColor.brass))
+                } else {
+                    Brush.verticalGradient(listOf(ConsoleColor.surfaceRaised, ConsoleColor.surface))
+                },
+            )
+            .border(
+                1.dp,
+                if (selected) ConsoleColor.brassBright.copy(alpha = 0.9f) else Color.White.copy(alpha = 0.055f),
+                shape,
+            )
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            Text(
+                text = label,
+                style = PicoTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.3.sp),
+                color = if (selected) ConsoleColor.onBrass else ConsoleColor.ivory,
+                maxLines = 1,
+            )
+            Text(
+                text = hint,
+                style = PicoTheme.typography.labelSmall.copy(fontSize = 9.sp, letterSpacing = 0.1.sp),
+                color = if (selected) ConsoleColor.onBrass.copy(alpha = 0.72f) else ConsoleColor.muted,
+                maxLines = 1,
+            )
+        }
+    }
 }

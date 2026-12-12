@@ -37,15 +37,15 @@ private val DEFAULT_PLAY_POSE =
     TablePose(0f, DEFAULT_TABLE_HEIGHT, -DEFAULT_TABLE_DISTANCE, 0f)
 
 /**
- * 共享空间的控制台:内容仍按 600×480dp 排版(内边距 28 / 24 / 20,主按钮 76dp,次按钮 56dp),
+ * 共享空间的控制台:内容仍按 600×520dp 排版(内边距 28 / 24 / 20,主按钮 76dp,次按钮 56dp),
  * 但真机在 1.75 米外看这个尺寸太小,所以外框和整块内容一起放大 [HUD_UI_SCALE] 倍。
  * 放大是靠 [com.example.theremin.content.ScaledDensity] 改面板内的 density 实现的,不是简单拉伸:
  * 字和控件会重新按 1.7 倍像素渲染,不会糊。
  *
  * 为什么是 1.7 倍而不是 2 倍:共享窗口的内容区只有约 1500×1750dp,窗口上沿会把附件面板裁掉,
  * 面板上沿不能高过窗口中心 0.70 米(详见 HomeVolume 的 HUD_POSITION)。2 倍时面板高 960dp(0.77 米),
- * 只能压到乐器天线的高度才能塞进窗口;1.7 倍(816dp,约 0.65 米)还能稳稳坐在乐器上方,
- * 面板中心在桌面中心上方 0.68 米、底边离桌面约 0.35 米,不挡黄铜天线。
+ * 只能压到乐器天线的高度才能塞进窗口;1.7 倍(884dp,约 0.71 米)还能稳稳坐在乐器上方。
+ * 高度从 480 加到 520 是给设置页的「音高控制」三选一腾位置(其余间距保持不变)。
  */
 internal const val HUD_WIDTH_DP = 1020
 
@@ -53,11 +53,11 @@ internal const val HUD_WIDTH_DP = 1020
 private const val PLAY_USER_DISTANCE_M = 0.55f
 
 /**
- * 控制台显示尺寸:排版 600×480 的 1.7 倍,即 1020×816dp。
- * 按 SDK 的 dp→米换算(1dp ≈ 0.8mm),真机上约 0.82m × 0.65m;
+ * 控制台显示尺寸:排版 600×520 的 1.7 倍,即 1020×884dp。
+ * 按 SDK 的 dp→米换算(1dp ≈ 0.8mm),真机上约 0.82m × 0.71m;
  * 原来的 600×480 只有 0.48m × 0.38m,1.75 米外看确实太小。
  */
-internal const val HUD_HEIGHT_DP = 816
+internal const val HUD_HEIGHT_DP = 884
 
 /** 共享面板的整体放大倍数;改它的时候 [HUD_WIDTH_DP] / [HUD_HEIGHT_DP] 也要跟着乘。 */
 internal const val HUD_UI_SCALE = 1.7f
@@ -66,20 +66,26 @@ internal const val HUD_UI_SCALE = 1.7f
 /**
  * 演奏时的紧凑面板:只留读数和"结束演奏",不挡视野。
  * 比原来宽 70dp:四个 56dp 高的音色按钮一行约 472dp(Max 尺寸最窄 104dp 一个),两侧各留 20dp,再留一点余量;
- * 高 20dp:按钮之间的间隔。
+ * 高 60dp:设置页里加了「音高控制」三选一这一行(原来的「音高标尺」「虚拟环境」两个开关照旧)。
  */
 private const val PLAY_HUD_WIDTH_DP = 400
-private const val PLAY_HUD_HEIGHT_DP = 400
+private const val PLAY_HUD_HEIGHT_DP = 460
 
-/** 演奏模式两块面板:同一高度、同一距离,左右并排,上沿下沿对齐。 */
-private val PLAY_HUD_POSITION = Vector3(-0.46f, 0.62f, -0.60f)
+/**
+ * 演奏模式两块面板:同一距离、上沿对齐。
+ * 演奏面板高 460dp(0.368 米),示波器高 640dp(0.512 米),所以演奏面板的中心要比示波器低 0.072 米,
+ * 两块的上沿才对得齐(示波器中心 0.62 + 0.256 = 演奏面板中心 0.692 + 0.184)。
+ */
+private val PLAY_HUD_POSITION = Vector3(-0.46f, 0.692f, -0.60f)
 
 /**
  * 正前方的示波器:音高轨迹 + 波形 + 音量柱。
- * 别放太近:0.3 米内会占掉半个视野,0.6 米刚好能一眼看全。
+ * 别放太近:0.3 米内会占掉半个视野;原来 0.6 米、400dp 高够用,
+ * 但现在音高轨迹要标出 C2–C6 里全部 29 个自然音音名(每行约 15dp),所以加高到 640dp;
+ * 加宽到 820dp 是给右侧音名标签和时间轴留余地(轨迹区约 690dp 宽)。
  */
-private const val SCOPE_WIDTH_DP = 700
-private const val SCOPE_HEIGHT_DP = 400
+private const val SCOPE_WIDTH_DP = 820
+private const val SCOPE_HEIGHT_DP = 640
 private val SCOPE_POSITION = Vector3(0.18f, 0.62f, -0.60f)
 
 /**
@@ -128,6 +134,8 @@ fun PlayStage() {
             // 演奏中途结束(还在抓桌、还在加宽)时也要把当前的状态记下来
             PlayPlacement.saveFrom(ThereminSession.playRefs?.root)
             ThereminSession.playRefs?.let { PlayPlacement.saveStretch(it.stretch) }
+            PlayPlacement.saveVirtualEnvironment(ThereminSession.virtualEnvironment.value)
+            PlayPlacement.savePitchControlMode(ThereminSession.pitchControlMode.value)
             ThereminSession.playRefs?.root?.destroy()
             ThereminSession.playRefs = null
             // 离开 Stage:游戏模式、快照和标记一起清掉,下次进控制台重新选
@@ -205,6 +213,9 @@ fun PlayStage() {
                 columnLength = pose.y - ThereminLayout.TABLE_TOP_THICKNESS - ThereminLayout.BASE_THICKNESS,
                 stretch = PlayPlacement.loadStretch(),
                 panels = panels,
+                // 演奏时把 Stage 包成一座剧院(Mixed 样式下真实房间在背后);
+                // 显不显示由「虚拟环境」开关控制,关掉就只剩真实房间。
+                environment = true,
             )
             if (gameMode) {
                 // 游戏模式:3D 斜音符跑道 + 手里那把琴旁的目标环/引导线

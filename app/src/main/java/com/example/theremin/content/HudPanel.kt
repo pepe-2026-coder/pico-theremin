@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -40,6 +41,7 @@ import androidx.compose.ui.unit.sp
 import com.example.theremin.audio.NoteNames
 import com.example.theremin.audio.PitchRange
 import com.example.theremin.audio.SongLibrary
+import com.example.theremin.engine.PitchControlMode
 import com.pico.spatial.ui.design.Button
 import com.pico.spatial.ui.design.ButtonDefaults
 import com.pico.spatial.ui.design.PicoTheme
@@ -53,7 +55,6 @@ import com.pico.spatial.ui.design.menu.MenuItem
 import com.pico.spatial.ui.design.menu.MenuItemDefaults
 import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
 import com.pico.spatial.ui.platform.containers.SpatialNavigator
-import com.pico.spatial.ui.platform.containers.StageStyle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -70,7 +71,7 @@ private val PAGE_TOP = 24.dp
 private val PAGE_BOTTOM = 20.dp
 
 /** 读数格的固定高度:两行读数占同样的高度,上下沿能对齐。 */
-private val METRIC_HEIGHT = 56.dp
+private val METRIC_HEIGHT = 52.dp
 
 /** 下拉框 / 曲目卡的高度。 */
 private val FIELD_HEIGHT = 56.dp
@@ -86,12 +87,18 @@ private val PRIMARY_HEIGHT = 76.dp
 private val SLIDER_LABEL_WIDTH = 64.dp
 private val SLIDER_VALUE_WIDTH = 78.dp
 
+/** 「音高控制」三选一那行的行高:两行字(选项名 + 一行小字说明)刚好放下。 */
+private val PITCH_MODE_HEIGHT = 48.dp
+
+/** 「音高控制」左边的行标签宽度:四个汉字要放得下。 */
+private val PITCH_MODE_LABEL_WIDTH = 80.dp
+
 /**
  * 共享空间的面板,分两页:
  *
  *  - 主界面:大标题和状态灯、一个主按钮「开始演奏」、两个次按钮(游戏模式 / 设置),
  *    最下面是「演示曲目」卡和自动演示开关;
- *  - 设置页:六格实时读数、音域两个下拉框、两个调音滑块。
+ *  - 设置页:六格实时读数、音高控制三选一(真实距离 / X 轴 / Y 轴)、音域两个下拉框、两个调音滑块。
  *
  * 视觉上是一块深胡桃木控制台,见 [ConsoleBackdrop];两页共用同一套边距和标题结构,
  * 切换时不跳位置。
@@ -144,7 +151,7 @@ private fun MainPage(onSettings: () -> Unit) {
                         requestStop(navigator, scope)
                     } else {
                         ThereminSession.gameMode.value = false
-                        val result = navigator.openStage(ThereminSession.PLAY_STAGE_ID, StageStyle.Mixed)
+                        val result = navigator.openStage(ThereminSession.PLAY_STAGE_ID, PLAY_STAGE_STYLE)
                         Log.i("Theremin", "openStage=$result")
                     }
                 }
@@ -193,7 +200,7 @@ private fun MainPage(onSettings: () -> Unit) {
                     scope.launch {
                         if (stageOpen) return@launch
                         ThereminSession.gameMode.value = true
-                        val result = navigator.openStage(ThereminSession.PLAY_STAGE_ID, StageStyle.Mixed)
+                        val result = navigator.openStage(ThereminSession.PLAY_STAGE_ID, PLAY_STAGE_STYLE)
                         Log.i("Theremin", "openStage(game)=$result")
                     }
                 },
@@ -212,7 +219,7 @@ private fun MainPage(onSettings: () -> Unit) {
                     )
                     Spacer(Modifier.weight(1f))
                     Text(
-                        text = "跟着音高线演奏",
+                        text = "跟音高与音量 · 托起音量面击音符",
                         style = PicoTheme.typography.labelSmall.copy(letterSpacing = 0.4.sp),
                         color = ConsoleColor.brass.copy(alpha = if (stageOpen) 0.4f else 0.8f),
                         maxLines = 1,
@@ -285,7 +292,7 @@ private fun MainPage(onSettings: () -> Unit) {
 }
 
 /**
- * 设置页。上半部分是六格实时读数,中间是音域,下半部分是两个调音滑块。
+ * 设置页。上半部分是六格实时读数,中间是音高控制三选一和音域,下半部分是两个调音滑块。
  * 「返回」做成方形图标键,和右侧的大标题组成一个标准的二级页页眉。
  */
 @Composable
@@ -376,6 +383,11 @@ private fun SettingsPage(onBack: () -> Unit) {
             MetricTile("音域", rangeLabel(lowMidi, highMidi), Modifier.weight(1f).height(METRIC_HEIGHT))
         }
 
+        Spacer(Modifier.height(10.dp))
+
+        // 音高控制方式:三种并排,当前那种是实心黄铜。改的是"音高量哪一段距离",即时生效,并且记住。
+        PitchModeRow()
+
         Spacer(Modifier.weight(1f))
 
         Row(
@@ -431,7 +443,7 @@ private fun SettingsPage(onBack: () -> Unit) {
 
         Spacer(Modifier.height(8.dp))
         Text(
-            text = "拖动滑块即时生效 · 远近决定音高,左手在环上方的高度决定音量",
+            text = "三种音高控制即时生效 · 左手在环上方的高度决定音量",
             style = consoleCaptionStyle(),
             color = ConsoleColor.muted,
             maxLines = 1,
@@ -442,7 +454,7 @@ private fun SettingsPage(onBack: () -> Unit) {
 /**
  * 演奏时的紧凑面板,两页:
  *  - 演奏页:大号当前音高、音量条、两根天线的读数,下沿是「设置」和「结束演奏」;
- *  - 设置页:音高标尺开关和两个调音滑块。
+ *  - 设置页:音高控制三选一、音高标尺和虚拟环境两个开关、两个调音滑块。
  *
  * 面板放在左手侧前方,所以读数都在左边、按钮都在下沿,手臂在面板前方经过时不会扫到。
  */
@@ -657,7 +669,8 @@ private fun ColumnScope.PlayPage(onSettings: () -> Unit) {
 }
 
 /**
- * 演奏面板的设置页:上面是显示开关(音高标尺),下面是两个调音滑块。
+ * 演奏面板的设置页:上面是显示开关(音高标尺)和环境开关(虚拟剧院 / 真实房间),
+ * 下面是两个调音滑块。
  * 「返回」和共享面板的设置页做成同一个方形图标键,两页的标题结构一致,切换时不跳位置。
  */
 @Composable
@@ -708,6 +721,11 @@ private fun PlaySettingsPage(onBack: () -> Unit) {
 
         Spacer(Modifier.height(14.dp))
 
+        // 音高控制方式放在最上面:演奏中想换"量哪段距离"时,第一眼就能点到
+        PitchModeRow()
+
+        Spacer(Modifier.height(12.dp))
+
         Row(
             modifier = Modifier.fillMaxWidth().height(18.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -722,6 +740,13 @@ private fun PlaySettingsPage(onBack: () -> Unit) {
             description = "右手连线上标出每个标准音的位置,按音级配色",
             checked = ThereminSession.pitchRuler.value,
         ) { ThereminSession.pitchRuler.value = it }
+        // 虚拟环境只有开/关两档。系统 Progressive 沉浸度会把琴和面板一起淡掉,
+        // 所以改由应用自己切:这里只显示/隐藏剧院(见 TheaterScene.setVisible),琴和面板不参与。
+        SwitchRow(
+            title = "虚拟环境",
+            description = "开 = 剧院场景,关 = 真实房间;琴和面板始终可见",
+            checked = ThereminSession.virtualEnvironment.value,
+        ) { ThereminSession.virtualEnvironment.value = it }
 
         Spacer(Modifier.weight(1f))
 
@@ -749,7 +774,7 @@ private fun PlaySettingsPage(onBack: () -> Unit) {
 
         Spacer(Modifier.height(8.dp))
         Text(
-            text = "标尺按音域和线性度换算 · 每个音级一种颜色",
+            text = "虚拟环境只切剧院与真实房间 · 琴和面板不受影响",
             style = consoleCaptionStyle(),
             color = ConsoleColor.dim,
             maxLines = 1,
@@ -871,6 +896,40 @@ private fun DemoSwitchRow(demo: Boolean, onDemoChange: (Boolean) -> Unit) {
         checked = demo,
         onCheckedChange = onDemoChange,
     )
+}
+
+/**
+ * 「音高控制」:三种方式并排(真实距离 / X 轴 / Y 轴),选中的那一格是实心黄铜。
+ *
+ * 改的只是"音高量哪一段距离"(见 [PitchControlMode] 和 engine 里的 `PitchControl`):
+ * 真实距离 = 手到天线杆的绝对距离;X 轴 = 只算左右;Y 轴 = 只算前后(桌面的两根水平轴,
+ * 天线的高度不参与)。音域、音量手势、音色都不受影响。改完立刻生效,并记进 SharedPreferences。
+ */
+@Composable
+private fun PitchModeRow() {
+    val selected = ThereminSession.pitchControlMode.value
+    Row(
+        modifier = Modifier.fillMaxWidth().height(PITCH_MODE_HEIGHT),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = "音高控制",
+            style = consoleSectionStyle(),
+            color = ConsoleColor.dim,
+            modifier = Modifier.width(PITCH_MODE_LABEL_WIDTH),
+            maxLines = 1,
+        )
+        PitchControlMode.entries.forEach { mode ->
+            ChoiceChip(
+                label = mode.label,
+                hint = mode.hint,
+                selected = mode == selected,
+                onClick = { ThereminSession.setPitchControlMode(mode) },
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+            )
+        }
+    }
 }
 
 /** 一行开关:标题 + 一行解释,右侧是开关。自动演示、音高标尺和游戏调整模式共用。 */

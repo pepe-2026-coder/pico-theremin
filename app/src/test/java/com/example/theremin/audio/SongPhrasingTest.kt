@@ -94,7 +94,11 @@ class SongPhrasingTest {
                 // 音头:从收音电平快速涨到本音的峰值
                 assertEquals("${song.id} note $i", SongPhrasing.onsetLevel(song, i), onset, 1e-3f)
                 assertEquals("${song.id} note $i", SongPhrasing.peakLevel(song, i), peak, 1e-3f)
-                assertTrue("${song.id} note $i onset=$onset peak=$peak", peak - onset > 0.4f)
+                val velocity = song.notes[i].velocity
+                assertTrue(
+                    "${song.id} note $i onset=$onset peak=$peak velocity=$velocity",
+                    peak - onset > 0.4f * velocity,
+                )
                 // 够长的音:随后回落到保持音量,音头明显比保持段响
                 if (duration >= 0.6f) {
                     val hold = SongPhrasing.volumeAt(song, start + attack + 0.25f)
@@ -109,11 +113,12 @@ class SongPhrasingTest {
         for (song in songs) {
             for (i in song.notes.indices) {
                 val previous = song.notes[(i - 1).mod(song.notes.size)].midi
-                val expected = if (song.notes[i].midi == previous) {
+                val dip = if (song.notes[i].midi == previous) {
                     SongPhrasing.REPEATED_DIP
                 } else {
                     SongPhrasing.SLUR_DIP
                 }
+                val expected = dip * song.notes[i].velocity
                 assertEquals("${song.id} note $i", expected, SongPhrasing.onsetLevel(song, i), 1e-6f)
             }
         }
@@ -152,16 +157,19 @@ class SongPhrasingTest {
     fun `higher notes are louder`() {
         for (song in songs) {
             val pitches = song.notes.map { it.midi }
+            // peakLevel 是"音高走向 × 力度";这里看的是音高走向那一半
+            val lowest = pitches.indexOf(pitches.min())
+            val highest = pitches.indexOf(pitches.max())
             assertEquals(
                 song.id,
                 SongPhrasing.PEAK_MIN,
-                SongPhrasing.peakLevel(song, pitches.indexOf(pitches.min())),
+                SongPhrasing.peakLevel(song, lowest) / song.notes[lowest].velocity,
                 1e-6f,
             )
             assertEquals(
                 song.id,
                 SongPhrasing.PEAK_MIN + SongPhrasing.CONTOUR_RANGE,
-                SongPhrasing.peakLevel(song, pitches.indexOf(pitches.max())),
+                SongPhrasing.peakLevel(song, highest) / song.notes[highest].velocity,
                 1e-6f,
             )
         }

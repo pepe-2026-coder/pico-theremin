@@ -48,8 +48,14 @@ class ThereminCircuitTest {
             return c.distanceForBeatHz(220.0) - c.distanceForBeatHz(880.0)
         }
         val physical = octaveSpan(0.0)
-        val linearised = octaveSpan(ThereminCircuit.DEFAULT_SOFTENING_M)
+        val linearised = octaveSpan(0.07)
         assertTrue("linearised=$linearised physical=$physical", linearised > physical * 1.5)
+    }
+
+    @Test
+    fun `default softening is zero`() {
+        // 默认线性度为 0:音高分布最接近真实电路,要"好弹"由用户自己往上推滑块
+        assertEquals(0.0, ThereminCircuit().softeningM, 1e-12)
     }
 
     @Test
@@ -94,7 +100,7 @@ class ThereminCircuitTest {
 
     @Test
     fun `distance for volume gain inverts the volume gain`() {
-        val softenings = listOf(0.0, ThereminCircuit.DEFAULT_SOFTENING_M, ThereminCircuit.MAX_SOFTENING_M)
+        val softenings = listOf(0.0, 0.07, ThereminCircuit.MAX_SOFTENING_M)
         for (softening in softenings) {
             val c = ThereminCircuit().apply { softeningM = softening }
             for (gain in listOf(0.0, 0.05, 0.1, 0.35, 0.55, 0.8, 1.0)) {

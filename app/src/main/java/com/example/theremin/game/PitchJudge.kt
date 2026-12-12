@@ -11,6 +11,14 @@ enum class GameRating(val points: Int, val label: String) {
 }
 
 /**
+ * 音没打中的原因,用来给场景里的飘字反馈:
+ *  - [PITCH]:音准不够(手在动,但没对到那一格);
+ *  - [VOLUME]:音准够了,但左手音量面没够到音符块的高度;
+ *  - [NO_HAND]:判定段里基本没有有效的手(没抬手 / 不在感应范围)。
+ */
+enum class MissReason { PITCH, VOLUME, NO_HAND }
+
+/**
  * 音准判定:只看音高,不看起音时刻、不判节奏。
  *
  * 玩家音高是"浮点 MIDI 音符号"(见 [com.example.theremin.audio.NoteNames.midiFromHz]);
@@ -55,15 +63,21 @@ object PitchJudge {
         val meanAbsCents: Float,
         /** 判定段里有效帧的数量。 */
         val validFrames: Int,
+        /** 没打中的原因;打中了是 null。 */
+        val missReason: MissReason? = null,
     )
 
     /**
      * 一个音在判定段里攒下来的采样。
      *
-     * [playerMidi] 为 null 表示这一帧没有有效音高(没有手 / 不在感应范围),但仍算一帧 ——
-     * 手一直不在时有效帧占比会很低,判成失误。
+     * 每帧除了音高还要看**音量高度够不够这个音**([requiredVolume]):
+     * 左手音量面没抬到音符块的高度时,这一帧不算有效音高帧 —— 和"手不在场"一样,
+     * 有效帧太少就判失误。这样"音准对、音量没抬到"也会被识别出来(见 [MissReason.VOLUME])。
+     *
+     * [playerMidi] 为 null 表示这一帧没有有效音高(没有手 / 不在感应范围);volumeLevel 是
+     * 这一帧左手音量面的高度 0..1。两者都满足才计入有效采样。
      */
-    class NoteSamples {
+    class NoteSamples(private val requiredVolume: Float = 0f) {
         private val times = ArrayList<Float>(DEFAULT_CAPACITY)
         private val midi = ArrayList<Float?>(DEFAULT_CAPACITY)
 
@@ -71,20 +85,32 @@ object PitchJudge {
         val frameCount: Int
             get() = times.size
 
-        fun add(timeSeconds: Float, playerMidi: Float?) {
+        /** 这一帧的音高是有效的帧数(不管音量)。 */
+        private var pitchFrames = 0
+
+        /** 音高有效、但音量面没够到音符块的帧数。 */
+        private var volumeBlockedFrames = 0
+
+        fun add(timeSeconds: Float, playerMidi: Float?, volumeLevel: Float = 1f) {
             times += timeSeconds
-            midi += playerMidi
+            val pitchOk = playerMidi != null && playerMidi.isFinite()
+            if (pitchOk) pitchFrames++
+            val volumeOk = volumeLevel >= requiredVolume - VOLUME_TOLERANCE
+            if (pitchOk && !volumeOk) volumeBlockedFrames++
+            midi += if (pitchOk && volumeOk) playerMidi else null
         }
 
         /** 判定这个音。 */
         fun evaluate(targetMidi: Int, difficulty: GameDifficulty): NoteResult {
-            if (times.isEmpty()) return NoteResult(GameRating.MISS, Float.NaN, 0)
+            if (times.isEmpty()) return NoteResult(GameRating.MISS, Float.NaN, 0, MissReason.NO_HAND)
             val validIndices = ArrayList<Int>(times.size)
             for (index in times.indices) {
                 val value = midi[index]
                 if (value != null && value.isFinite()) validIndices += index
             }
-            if (validIndices.isEmpty()) return NoteResult(GameRating.MISS, Float.NaN, 0)
+            if (validIndices.isEmpty()) {
+                return NoteResult(GameRating.MISS, Float.NaN, 0, missReason())
+            }
             val validRatio = validIndices.size.toFloat() / times.size
 
             var absSum = 0.0
@@ -98,7 +124,7 @@ object PitchJudge {
                 if (abs(cents) <= difficulty.goodCents) inTolerance++
                 count++
             }
-            if (count == 0) return NoteResult(GameRating.MISS, Float.NaN, 0)
+            if (count == 0) return NoteResult(GameRating.MISS, Float.NaN, 0, missReason())
             val meanAbs = (absSum / count).toFloat()
             val inRatio = inTolerance.toFloat() / count
             val rating = when {
@@ -107,7 +133,15 @@ object PitchJudge {
                 meanAbs <= difficulty.goodCents && inRatio >= GOOD_IN_RATIO -> GameRating.GOOD
                 else -> GameRating.MISS
             }
-            return NoteResult(rating, meanAbs, count)
+            return NoteResult(rating, meanAbs, count, if (rating == GameRating.MISS) missReason() else null)
+        }
+
+        /** 判失误时区分是"手没跟上"、"音准错"还是"音量不够"。 */
+        private fun missReason(): MissReason = when {
+            pitchFrames == 0 -> MissReason.NO_HAND
+            // 音高有帧、但一大半时间音量面没够到音符块 —— 用户看到的就是"我音对了但不响"
+            volumeBlockedFrames * 2 >= pitchFrames -> MissReason.VOLUME
+            else -> MissReason.PITCH
         }
 
         /** 第 [index] 个有效采样在 [SMOOTH_SECONDS] 时间窗内的中值;窗口里只有它自己时返回它。 */
@@ -132,6 +166,9 @@ object PitchJudge {
 
         private companion object {
             const val DEFAULT_CAPACITY = 256
+
+            /** 音量面允许比音符块低一点也算够(和跑道画面上的一点点误差对齐)。 */
+            const val VOLUME_TOLERANCE = GameDynamics.VOLUME_TOLERANCE
         }
     }
 

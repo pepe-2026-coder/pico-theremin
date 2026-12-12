@@ -4,7 +4,7 @@ package com.example.theremin.game
  * 游戏画面的一帧快照。
  *
  * [GameSession] 是可变的、每帧被 [GameSession.update] 推进的状态;
- * 面板和音高带不直接读它,而是读这里拷贝出来的一份不可变数据 ——
+ * 面板和跑道不直接读它,而是读这里拷贝出来的一份不可变数据 ——
  * Compose 只在快照变化时重组,也方便在 JVM 上单独测。
  *
  * 由 `content/GameSystem` 每 33ms 生成一次。
@@ -29,6 +29,10 @@ data class GameHud(
     val summary: GameSession.Summary?,
     /** 底部脚注:手部追踪状态之类的提示。 */
     val hint: String = "",
+    /** 当前左手音量面的高度 0..1。 */
+    val volumeLevel: Float = 0f,
+    /** 当前目标音要求抬到的音量高度 0..1;都没有目标音时是 null。 */
+    val targetVolume: Float? = null,
 ) {
     companion object {
         fun from(
@@ -38,6 +42,7 @@ data class GameHud(
             playable: Boolean,
             now: Float,
             hint: String = "",
+            volumeLevel: Float = 0f,
         ): GameHud {
             if (session == null) {
                 return GameHud(
@@ -55,9 +60,12 @@ data class GameHud(
                     currentCents = null,
                     summary = null,
                     hint = hint,
+                    volumeLevel = volumeLevel,
+                    targetVolume = null,
                 )
             }
             val songTime = session.songTimeAt(now)
+            val active = session.activeNoteIndex
             return GameHud(
                 songTitle = songTitle,
                 difficulty = difficulty,
@@ -73,6 +81,8 @@ data class GameHud(
                 currentCents = session.currentCents,
                 summary = session.summary,
                 hint = hint,
+                volumeLevel = volumeLevel,
+                targetVolume = if (active >= 0) session.requiredVolumeOf(active) else null,
             )
         }
     }
@@ -81,8 +91,12 @@ data class GameHud(
 /**
  * 3D 斜音符跑道的一帧快照。
  *
- * 位置已经按演奏模式算好([RunwayMapper]):0 = 跑道最左(靠近音高天线 / 高音),
- * 1 = 最右(最远 / 低音)。跑道宽度和演奏区域同宽,画在场景里的固定位置。
+ * 位置已经按演奏模式算好([RunwayMapper]):0 = 跑道最左(低音),
+ * 1 = 最右(靠近音高天线 / 高音)。跑道宽度 = 演奏区域宽度(琴身正面那块区域),
+ * 画在琴身平面的延长线上、朝演奏者抬起来。
+ *
+ * 每个音还带一个 [RunwayNote.requiredVolume](由谱面力度换算):音符块悬浮在跑道面上方
+ * 这个高度,左手音量面抬到它才算击中。
  */
 data class GameLaneFrame(
     val phase: GameSession.Phase,
@@ -99,11 +113,19 @@ data class GameLaneFrame(
     /** 八度参考线(C)的位置。 */
     val octavePositions: List<Float>,
     val currentCents: Float?,
-    /** 跑道中心在桌面本地坐标里的 x(米)和宽度(米):和演奏区域同宽、跟着乐器加宽一起挪。 */
+    /** 跑道中心在桌面本地坐标里的 x(米)和宽度(米):跟着乐器加宽一起变。 */
     val laneX: Float,
     val laneWidthM: Float,
     /** 当前音域跨多少个半音(画音符条宽用)。 */
     val laneSpanSemitones: Int = 12,
+    /** 左手音量面高度 0..1:音量面从跑道面升起这么高,碰到音符块才算击中。 */
+    val volumeLevel: Float = 0f,
+    /** 当前目标音要求的音量高度 0..1(判定线闸门和音量面的对照)。 */
+    val requiredVolume: Float? = null,
+    /** 当前连击数:跑道用它放每 10 连的里程碑扫光。 */
+    val combo: Int = 0,
+    /** 这一帧新判出来的音(用来放打击光效和飘字),由 GameSystem 消费后重建。 */
+    val hits: List<Hit> = emptyList(),
 ) {
     /** 跑道上的一个音。 */
     data class RunwayNote(
@@ -114,11 +136,22 @@ data class GameLaneFrame(
         val pitchClass: Int,
         /** 跑道上的位置 0..1。 */
         val position: Float,
+        /** 要求的音量高度 0..1:音符块悬浮的高度。 */
+        val requiredVolume: Float,
+    )
+
+    /** 一个刚判完的音:位置、评级、没打中的原因,以及实际加了多少分(做数字飘字)。 */
+    data class Hit(
+        val position: Float,
+        val pitchClass: Int,
+        val rating: GameRating,
+        val missReason: MissReason? = null,
+        val scoreGain: Int = 0,
     )
 
     companion object {
         /** 判定线往远处显示几秒的音符。 */
-        const val LOOKAHEAD_SECONDS = 3f
+        const val LOOKAHEAD_SECONDS = 2.4f
 
         /** 判定线往近处(已经过去的音)保留几秒,让音符滑出画面而不是突然消失。 */
         const val PAST_SECONDS = 0.4f
@@ -128,6 +161,8 @@ data class GameLaneFrame(
             now: Float,
             mapper: RunwayMapper,
             playerPosition: Float?,
+            volumeLevel: Float = 0f,
+            hits: List<Hit> = emptyList(),
         ): GameLaneFrame {
             val playArea = mapper.playArea
             if (session == null) {
@@ -143,6 +178,8 @@ data class GameLaneFrame(
                     currentCents = null,
                     laneX = playArea.centerXM,
                     laneWidthM = playArea.widthM,
+                    volumeLevel = volumeLevel,
+                    hits = hits,
                 )
             }
             val songTime = session.songTimeAt(now)
@@ -153,8 +190,10 @@ data class GameLaneFrame(
                     midi = note.midi,
                     pitchClass = note.pitchClass,
                     position = mapper.positionForMidi(note.midi),
+                    requiredVolume = note.requiredVolume,
                 )
             }
+            val active = session.activeNoteIndex
             return GameLaneFrame(
                 phase = session.phase,
                 songTime = songTime,
@@ -168,6 +207,10 @@ data class GameLaneFrame(
                 laneX = playArea.centerXM,
                 laneWidthM = playArea.widthM,
                 laneSpanSemitones = session.lane.spanSemitones,
+                volumeLevel = volumeLevel,
+                requiredVolume = if (active >= 0) session.requiredVolumeOf(active) else null,
+                combo = session.combo,
+                hits = hits,
             )
         }
     }

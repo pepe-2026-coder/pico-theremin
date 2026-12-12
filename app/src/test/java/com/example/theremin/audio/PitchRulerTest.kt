@@ -9,15 +9,17 @@ class PitchRulerTest {
 
     @Test
     fun `every note in the default range gets a mark`() {
-        val marks = PitchRuler.marks(circuit, 36, 84)
+        // 线性度 0(现在的默认)时靠天线那一头太挤,半音会被 MIN_GAP_M 去掉;
+        // 这里检查"做过一点线性化"的设定下 C2 – C6 的 49 个半音一个不少。
+        val linearised = ThereminCircuit().apply { softeningM = 0.07 }
+        val marks = PitchRuler.marks(linearised, 36, 84)
 
-        // C2 – C6 是 49 个半音,一个不少
         assertEquals(49, marks.size)
         assertEquals(84, marks.first().midi)
         assertEquals(36, marks.last().midi)
         marks.forEach { mark ->
-            assertTrue(mark.distanceM >= circuit.pitchNearM.toFloat() - 1e-4f)
-            assertTrue(mark.distanceM <= circuit.pitchFarM.toFloat() + 1e-4f)
+            assertTrue(mark.distanceM >= linearised.pitchNearM.toFloat() - 1e-4f)
+            assertTrue(mark.distanceM <= linearised.pitchFarM.toFloat() + 1e-4f)
         }
     }
 

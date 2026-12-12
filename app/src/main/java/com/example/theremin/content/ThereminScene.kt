@@ -34,11 +34,22 @@ class ThereminSceneRefs {
 
     var rightMarker: Entity? = null
     var leftMarker: Entity? = null
+
+    /** 音高测距线:参与音高的那一段(天线最近点 → 手部控制点在测量轴上的投影)。 */
     var pitchLine: Entity? = null
+
+    /** 音高测距的垂线:轴模式下从测量轴垂到手,不参与音高计算,只画出来做参照。 */
+    var pitchAuxLine: Entity? = null
     var volumeLine: Entity? = null
 
     /** 右手音高连线上的音高标尺(标准音的刻度)。 */
     val ruler = PitchRulerVisual()
+
+    /**
+     * 演奏 Stage 里那座虚拟剧院(共享空间窗口里没有,是 null)。
+     * 每帧按 [ThereminSession.virtualEnvironment] 显示/隐藏;琴和面板不在这里,不受影响。
+     */
+    internal var theater: TheaterScene? = null
 
     /**
      * 游戏模式复用场景的单位网格和材质(见 [buildGameMarkers]):
@@ -60,6 +71,7 @@ class ThereminSceneRefs {
     var rightMarkerAt: Vec3? = null
     var leftMarkerAt: Vec3? = null
     var pitchLineKey: Long = Long.MIN_VALUE
+    var pitchAuxLineKey: Long = Long.MIN_VALUE
     var volumeLineKey: Long = Long.MIN_VALUE
     private var lastColumnLength = -1f
     private var highlighted = false
@@ -375,6 +387,11 @@ data class PanelAttachment(
 internal fun yawFacingUser(position: Vector3, userDistanceM: Float): Float =
     kotlin.math.atan2(-position.x, userDistanceM - position.z)
 
+/**
+ * @param environment 是否在 Stage 里搭那座虚拟剧院(见 [TheaterScene])。
+ *   共享空间窗口不搭:窗口外面还是真实房间,搭屋子会和真实环境打架。
+ *   搭好之后剧院会记在 [ThereminSceneRefs.theater] 上,每帧按「虚拟环境」开关显示/隐藏。
+ */
 suspend fun buildThereminRig(
     content: SpatialViewContent,
     attachments: SpatialViewAttachments,
@@ -382,6 +399,7 @@ suspend fun buildThereminRig(
     columnLength: Float,
     panels: List<PanelAttachment>,
     stretch: Float = ThereminLayout.MIN_STRETCH,
+    environment: Boolean = false,
 ) {
     val buildStart = System.nanoTime()
 
@@ -417,6 +435,23 @@ suspend fun buildThereminRig(
             "entity ${rig.entityNanos / 1_000_000} ms, addChild ${rig.addChildNanos / 1_000_000} ms, " +
             "${rig.partCount} parts)",
     )
+
+    // 演奏 Stage 的虚拟环境:一座剧院(静态,不跟桌子走)
+    if (environment) {
+        val theaterStart = System.nanoTime()
+        val theater = TheaterScene(content, meshes)
+        theater.build()
+        // 先按上次选的虚拟环境状态摆好,免得进 Stage 第一帧闪一下剧院又切走
+        theater.setVisible(ThereminSession.virtualEnvironment.value)
+        refs.theater = theater
+        Log.i(
+            BUILD_TAG,
+            "theater built in ${(System.nanoTime() - theaterStart) / 1_000_000} ms " +
+                "(${theater.partCount} parts)",
+        )
+    } else {
+        refs.theater = null
+    }
 
     // 面板挂在桌子上方(控制台在左斜前,动作按钮在正前)
     for (panel in panels) {
@@ -482,6 +517,12 @@ internal class RigMaterials {
     val led = UnlitMaterial.create().apply { setBaseColor(Color4(0.25f, 1.0f, 0.45f, 1f)) }
     val rightTint = UnlitMaterial.create().apply { setBaseColor(AMBER) }
     val leftTint = UnlitMaterial.create().apply { setBaseColor(CYAN) }
+
+    /**
+     * 音高测距的垂线:轴模式下那条"不参与音高"的线,颜色比主测距线暗一半,
+     * 一眼能看出它只是参照,不是量出来的距离。
+     */
+    val pitchAuxTint = UnlitMaterial.create().apply { setBaseColor(Color4(0.45f, 0.29f, 0.09f, 1f)) }
 
     /** 音高标尺的刻度:12 个音级(C…B)各一种颜色,同一个音级跨八度同色。 */
     val pitchClassTicks: List<UnlitMaterial> = PITCH_CLASS_COLORS.map { color ->
@@ -857,6 +898,9 @@ private class RigBuilder(private val root: Entity, private val meshes: UnitMeshe
     /**
      * 手部标记(标出"手上离天线最近的点")和测距连线:初始隐藏。
      * 标记只是一个小球,外面不再套圆环 —— 套了环会挡住连线上的刻度,没法对准。
+     *
+     * 音高这边有两根线:主测距线画"参与音高"的那一段,轴模式下再画一根更细更暗的垂线,
+     * 把测量轴和手连起来(垂线不参与音高,见 [com.example.theremin.engine.PitchControl])。
      */
     suspend fun buildHandMarkers(refs: ThereminSceneRefs, m: RigMaterials) {
         val layout = ThereminLayout
@@ -867,9 +911,11 @@ private class RigBuilder(private val root: Entity, private val meshes: UnitMeshe
 
         val lineScale = Vector3(layout.LINE_RADIUS, 1f, layout.LINE_RADIUS)
         refs.pitchLine = part(meshes.cylinder, m.rightTint, Vector3.ZERO, lineScale, visible = false)
+        val auxScale = Vector3(layout.LINE_RADIUS * 0.6f, 1f, layout.LINE_RADIUS * 0.6f)
+        refs.pitchAuxLine = part(meshes.cylinder, m.pitchAuxTint, Vector3.ZERO, auxScale, visible = false)
         refs.volumeLine = part(meshes.cylinder, m.leftTint, Vector3.ZERO, lineScale, visible = false)
 
-        // 音高标尺:一根"尺子"父节点 + 一排按音级配色的刻度。父节点每帧对准"天线最近点 → 手"的连线,
+        // 音高标尺:一根"尺子"父节点 + 一排按音级配色的刻度。父节点每帧对准"参与音高的测距线",
         // 刻度只沿局部 +Y 摆位置,所以每帧只动父节点一个 Transform。
         // 12 个音级各有一个实体池(每个音级最多 [PitchRuler.MARKS_PER_PITCH_CLASS] 根),
         // 换音域时按音级从池里取实体、只改位置和长短,不再新建实体(真机上新建实体不便宜)。

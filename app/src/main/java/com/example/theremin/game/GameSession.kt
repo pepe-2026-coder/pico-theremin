@@ -48,6 +48,8 @@ class GameSession private constructor(
         val midi: Int,
         /** 0 = C,11 = B。音高带上用和音高标尺同一套音级色板。 */
         val pitchClass: Int,
+        /** 这个音要求的音量高度 0..1(由谱面力度换算,见 [GameDynamics]):音符块画多高。 */
+        val requiredVolume: Float,
     )
 
     /** 音高带的横轴换算。 */
@@ -80,6 +82,11 @@ class GameSession private constructor(
     /** 每个音的目标音高(谱面 + 移调)。 */
     private val targets = IntArray(song.notes.size) { song.notes[it].midi + shift }
 
+    /** 每个音要求的音量高度 0..1:按谱面力度换算,音符块就画这么高(见 [GameDynamics])。 */
+    private val requiredVolumes = FloatArray(song.notes.size) {
+        GameDynamics.requiredVolume(song.notes[it].velocity)
+    }
+
     private val starts = FloatArray(song.notes.size) { song.startSeconds(it) }
 
     /** 每个音稳定段的结束时间:音结束减去滑音时长。 */
@@ -93,7 +100,15 @@ class GameSession private constructor(
     }
 
     private val noteRatings = arrayOfNulls<GameRating>(song.notes.size)
+    private val noteMissReasons = arrayOfNulls<MissReason>(song.notes.size)
+
+    /** 每个音实际加了多少分(含连击加成),用来做飘字里的分数数字。 */
+    private val noteScoreGains = IntArray(song.notes.size)
     private val trace = PitchJudge.PitchTrace()
+
+    /** 已经结算了多少个音(判定按顺序推进,所以已结算的就是前 [judgedCount] 个)。 */
+    var judgedCount: Int = 0
+        private set
 
     /** 正在判定的音的下标;-1 表示音与音之间的间歇。 */
     private var activeIndex = -1
@@ -121,9 +136,12 @@ class GameSession private constructor(
     }
 
     /**
-     * 每帧调一次。[playerMidi] 是这一帧的玩家音高(浮点 MIDI),没有手 / 不在感应范围时传 null。
+     * 每帧调一次。
+     * [playerMidi] 是这一帧的玩家音高(浮点 MIDI),没有手 / 不在感应范围时传 null。
+     * [volumeLevel] 是这一帧左手音量面的高度 0..1(见 [GameDynamics]):不够音符块高度时
+     * 这一帧不算有效判定帧。
      */
-    fun update(now: Float, playerMidi: Float?) {
+    fun update(now: Float, playerMidi: Float?, volumeLevel: Float = 1f) {
         if (phase != Phase.COUNTDOWN && phase != Phase.PLAYING) return
         val songTime = now - playingStart
         if (phase == Phase.COUNTDOWN) {
@@ -145,7 +163,7 @@ class GameSession private constructor(
         val active = tally
         if (active != null) {
             // 判定用的采样攒到音结束时再一起平滑、评级(见 [PitchJudge.NoteSamples])
-            active.add(now, playerMidi)
+            active.add(now, playerMidi, volumeLevel)
             // 面板上的实时读数:用"过去"的玩家音高做延迟补偿,但不提前跑指示器
             val notBefore = starts.getOrElse(activeIndex) { Float.NEGATIVE_INFINITY }
             val smoothed = trace.smoothedAt(
@@ -188,6 +206,15 @@ class GameSession private constructor(
     /** 第 [index] 个音的判定结果;还没判到是 null。 */
     fun ratingOf(index: Int): GameRating? = noteRatings.getOrNull(index)
 
+    /** 第 [index] 个音没打中的原因;打中了或者还没判到是 null。 */
+    fun missReasonOf(index: Int): MissReason? = noteMissReasons.getOrNull(index)
+
+    /** 第 [index] 个音要求的音量高度 0..1(由力度换算);面板和跑道画音符块高度用。 */
+    fun requiredVolumeOf(index: Int): Float? = requiredVolumes.getOrNull(index)
+
+    /** 第 [index] 个音实际加的分(含连击加成);失误是 0。 */
+    fun scoreGainOf(index: Int): Int = noteScoreGains.getOrNull(index) ?: 0
+
     /** 现在正在判定的音的下标;间歇里是 -1。 */
     val activeNoteIndex: Int
         get() = activeIndex
@@ -221,7 +248,14 @@ class GameSession private constructor(
             val end = start + song.durationSeconds(index)
             if (end < from || start > to) continue
             val midi = targets[index]
-            result += LaneNote(index, start, song.durationSeconds(index), midi, ((midi % 12) + 12) % 12)
+            result += LaneNote(
+                index = index,
+                startSeconds = start,
+                durationSeconds = song.durationSeconds(index),
+                midi = midi,
+                pitchClass = ((midi % 12) + 12) % 12,
+                requiredVolume = requiredVolumes[index],
+            )
         }
         return result
     }
@@ -229,6 +263,9 @@ class GameSession private constructor(
     /** 重来一局:清空得分和判定,重新进入倒计时。 */
     fun restart(now: Float) {
         noteRatings.fill(null)
+        noteMissReasons.fill(null)
+        noteScoreGains.fill(0)
+        judgedCount = 0
         activeIndex = -1
         closedUpTo = 0
         tally = null
@@ -267,34 +304,38 @@ class GameSession private constructor(
         }
         if (index > closedUpTo) {
             // 正常不会发生(帧率太低、或者调试跳时间):跳过的音按失误记,别让它悄悄消失
-            for (skipped in closedUpTo until index) record(skipped, GameRating.MISS)
+            for (skipped in closedUpTo until index) record(skipped, GameRating.MISS, MissReason.NO_HAND)
             closedUpTo = index
         }
         activeIndex = index
-        tally = if (index >= 0) PitchJudge.NoteSamples() else null
+        tally = if (index >= 0) PitchJudge.NoteSamples(requiredVolumes[index]) else null
     }
 
     /** 结算一个攒完采样的音:评级、连击、总分,并把整曲的平均偏差累计起来。 */
     private fun closeTally(index: Int) {
         val result = tally?.evaluate(targets[index], difficulty)
-            ?: PitchJudge.NoteResult(GameRating.MISS, Float.NaN, 0)
+            ?: PitchJudge.NoteResult(GameRating.MISS, Float.NaN, 0, MissReason.NO_HAND)
         if (result.validFrames > 0 && result.meanAbsCents.isFinite()) {
             totalAbsCents += result.meanAbsCents.toDouble() * result.validFrames
             totalValidFrames += result.validFrames
         }
-        record(index, result.rating)
+        record(index, result.rating, result.missReason)
         tally = null
     }
 
-    private fun record(index: Int, rating: GameRating) {
+    private fun record(index: Int, rating: GameRating, missReason: MissReason? = null) {
         if (index !in noteRatings.indices) return
         noteRatings[index] = rating
+        noteMissReasons[index] = missReason
+        judgedCount = maxOf(judgedCount, index + 1)
         when (rating) {
             GameRating.PERFECT, GameRating.GOOD -> {
                 combo++
                 maxCombo = maxOf(maxCombo, combo)
                 val multiplier = 1f + COMBO_BONUS_STEP * combo.coerceAtMost(COMBO_BONUS_CAP)
-                score += (rating.points * multiplier).roundToInt()
+                val gained = (rating.points * multiplier).roundToInt()
+                noteScoreGains[index] = gained
+                score += gained
             }
 
             GameRating.MISS -> combo = 0
@@ -308,7 +349,7 @@ class GameSession private constructor(
             activeIndex = -1
         }
         for (index in noteRatings.indices) {
-            if (noteRatings[index] == null) record(index, GameRating.MISS)
+            if (noteRatings[index] == null) record(index, GameRating.MISS, MissReason.NO_HAND)
         }
         phase = Phase.FINISHED
         countdownRemaining = 0f

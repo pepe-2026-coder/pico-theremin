@@ -15,6 +15,7 @@ import com.example.theremin.engine.AntennaGeometry
 import com.example.theremin.engine.HandModel
 import com.example.theremin.engine.HandSkeleton
 import com.example.theremin.engine.Joint
+import com.example.theremin.engine.PitchControlMode
 import com.example.theremin.engine.ThereminEngine
 import com.example.theremin.game.GamePlayMode
 import com.example.theremin.engine.ThereminLayout
@@ -123,6 +124,10 @@ class ThereminSystem : System() {
         val refs = if (play && playRefs?.root != null) playRefs else sharedRefs ?: return
         val root = refs.root ?: return
 
+        // 虚拟环境(剧院 / 真实房间)由演奏面板和游戏调整模式里的「虚拟环境」开关控制。
+        // 不能交给系统 Progressive 沉浸度:那个旋钮会把整个 Stage(含琴和面板)按比例淡掉。
+        refs.theater?.setVisible(ThereminSession.virtualEnvironment.value)
+
         // 演奏时隐藏共享空间里的那台,避免出现两台琴
         val sharedRoot = sharedRefs?.root
         if (sharedRoot != null && sharedRoot.enabled == play) sharedRoot.enabled = !play
@@ -144,9 +149,11 @@ class ThereminSystem : System() {
         // 游戏面板进"调整模式"时放开,和自由演奏完全一样,退出调整模式就重新锁死。
         val gameLocked = ThereminSession.gameMode.value && !ThereminSession.gameAdjusting.value
         engine.stretch = refs.stretch
-        // 游戏"简单演奏":音高/音量用跑道上的映射,不再按到手到天线的距离
+        // 音高控制方式(真实距离 / 桌面 X 轴 / 桌面 Y 轴):只改测哪一段距离,不影响音域和音量
+        engine.pitchControlMode = ThereminSession.pitchControlMode.value
+        // 游戏"简单演奏":音高用跑道上的映射;音量仍然由左手在音量环上方的高度决定
         engine.pitchOverrideHz = ThereminSession.gamePitchOverrideHz
-        engine.volumeOverrideGain = ThereminSession.gameVolumeOverrideGain
+        engine.pitchGateOverride = ThereminSession.gamePitchGate
 
         val real = data?.let { realHands(root, it) }
 
@@ -266,12 +273,17 @@ class ThereminSystem : System() {
             low to high
         }
         performance.update(song, demoLow, demoHigh)
-        // 虚拟手和音高天线在同一深度、同一高度,这样手到天线的距离正好等于 distance,音才准
+        // 虚拟手放在"离音高天线 distance 米"的地方,音才准。放在哪一根轴上要跟着音高控制方式走:
+        // 真实距离 / X 轴 → 往左让开 distance;Y 轴(桌面前后)→ 往演奏者这边让开 distance。
         val distance = performance.pitchDistanceAt(t)
         val rodBase = ThereminLayout.pitchRodBaseAt(stretch)
         val rodTop = ThereminLayout.pitchRodTopAt(stretch)
         val rodMidY = (rodBase.y + rodTop.y) / 2f
-        val right = Vec3(rodBase.x + distance, rodMidY, 0f)
+        val right = if (ThereminSession.pitchControlMode.value == PitchControlMode.Y_AXIS) {
+            Vec3(rodBase.x, rodMidY, distance)
+        } else {
+            Vec3(rodBase.x + distance, rodMidY, 0f)
+        }
         // 左手在音量环边缘的正上方:环面以上的高度就是音量,连线和环面垂直
         val volumeHeight = performance.volumeDistanceAt(t)
         val loopCenter = ThereminLayout.volumeLoopCenterAt(stretch)
@@ -481,27 +493,49 @@ class ThereminSystem : System() {
 
     private fun updateVisuals(refs: ThereminSceneRefs, engine: ThereminEngine, showHands: Boolean) {
         val pitchPoint = if (showHands) engine.pitchHandPoint else null
+        // 参与音高的那一段测距线的终点:真实距离时就是手的最近点,轴模式时是它在测量轴上的投影
+        val pitchFoot = if (showHands) engine.pitchFootPoint else null
         // 左手不在音量环上方时标记照样显示(看得出偏到哪了),但测距连线收起来
         val volumePoint = if (showHands) engine.volumeHandPoint else null
         val volumeLineEnd = if (showHands && engine.volumeActive) engine.volumeHandPoint else null
         refs.rightMarkerAt = placeMarker(refs.rightMarker, pitchPoint, refs.rightMarkerAt)
         refs.leftMarkerAt = placeMarker(refs.leftMarker, volumePoint, refs.leftMarkerAt)
-        refs.pitchLineKey = placeLine(refs.pitchLine, pitchPoint, engine.pitchContact, refs.pitchLineKey)
-        refs.volumeLineKey = placeLine(refs.volumeLine, volumeLineEnd, engine.volumeContact, refs.volumeLineKey)
+        refs.pitchLineKey = placeSegment(
+            refs.pitchLine,
+            if (showHands) engine.pitchContact else null,
+            pitchFoot,
+            refs.pitchLineKey,
+        )
+        // 轴模式:再画一条从测量轴垂到手的线。它不参与音高计算,颜色和粗细都比主测距线弱。
+        refs.pitchAuxLineKey = placeSegment(
+            refs.pitchAuxLine,
+            if (showHands && engine.pitchHasPerpendicular) pitchFoot else null,
+            if (showHands && engine.pitchHasPerpendicular) pitchPoint else null,
+            refs.pitchAuxLineKey,
+            radius = ThereminLayout.LINE_RADIUS * AUX_LINE_RADIUS_SCALE,
+        )
+        refs.volumeLineKey = placeSegment(
+            refs.volumeLine,
+            if (volumeLineEnd != null) engine.volumeContact else null,
+            volumeLineEnd,
+            refs.volumeLineKey,
+        )
         updatePitchRuler(refs, engine, showHands)
     }
 
     /**
-     * 音高标尺:把当前音域里每个标准音的位置画成刻度,贴在"天线最近点 → 手"那根连线上。
+     * 音高标尺:把当前音域里每个标准音的位置画成刻度,贴在"参与音高的测距线"上。
      *
-     * 音高只由手到天线的距离决定,所以每个标准音在这根线上有确定的位置 ——
-     * 刻度只画到手上为止,于是手停在哪一格、就是哪个音;更低的音在手的另一侧,不画。
-     * 关掉开关或者手不在场时整排刻度一起收起来。
+     * 音高只由量出来的那段距离决定,所以每个标准音在这根线上有确定的位置 ——
+     * 刻度只画到手的投影点为止,于是手停在哪一格、就是哪个音;更低的音在另一侧,不画。
+     * 真实距离时这根线连到手;X 轴 / Y 轴模式下它就是沿桌面 X / Y 轴的那一段(垂线不在上面)。
+     * 关掉开关、简单演奏或手不在场时整排刻度一起收起来。
      */
     private fun updatePitchRuler(refs: ThereminSceneRefs, engine: ThereminEngine, showHands: Boolean) {
         val ruler = refs.ruler
         val hand = if (showHands) engine.pitchHandPoint else null
-        val inRange = hand != null &&
+        val foot = if (showHands) engine.pitchFootPoint else null
+        val inRange = hand != null && foot != null &&
             AntennaGeometry.distance(hand, ThereminLayout.cabinetCenter) < ThereminLayout.HAND_VISIBLE_RANGE_M
         // 简单演奏时音高已经不看距离了,标尺会误导,整排收起
         val simplePlay = ThereminSession.gameMode.value &&
@@ -513,7 +547,7 @@ class ThereminSystem : System() {
         }
 
         val contact = engine.pitchContact
-        val point = hand!!
+        val point = foot!!
         val dx = point.x - contact.x
         val dy = point.y - contact.y
         val dz = point.z - contact.z
@@ -570,19 +604,25 @@ class ThereminSystem : System() {
         return hand
     }
 
-    /** 把一根单位长度的细圆柱拉成"天线最近点 → 手上最近点"的连线。返回新的缓存键。 */
-    private fun placeLine(line: Entity?, hand: Vec3?, contact: Vec3, lastKey: Long): Long {
+    /**
+     * 把一根单位高度的细圆柱拉成 [from] → [to] 的线段;任一端是 null、或者线段短得看不见时把线收起来。
+     * 返回新的缓存键,端点没动就不重写 Transform(每帧都会调用)。
+     */
+    private fun placeSegment(
+        line: Entity?,
+        from: Vec3?,
+        to: Vec3?,
+        lastKey: Long,
+        radius: Float = ThereminLayout.LINE_RADIUS,
+    ): Long {
         if (line == null) return Long.MIN_VALUE
-        val inRange = hand != null &&
-            AntennaGeometry.distance(hand, ThereminLayout.cabinetCenter) < ThereminLayout.HAND_VISIBLE_RANGE_M
-        if (!inRange) {
+        if (from == null || to == null) {
             if (line.enabled) line.enabled = false
             return Long.MIN_VALUE
         }
-        val hand = hand!!
-        val dx = hand.x - contact.x
-        val dy = hand.y - contact.y
-        val dz = hand.z - contact.z
+        val dx = to.x - from.x
+        val dy = to.y - from.y
+        val dz = to.z - from.z
         val length = sqrt(dx * dx + dy * dy + dz * dz)
         if (length < 1e-4f) {
             if (line.enabled) line.enabled = false
@@ -590,14 +630,14 @@ class ThereminSystem : System() {
         }
         if (!line.enabled) line.enabled = true
 
-        val key = keyOf(hand, contact)
+        val key = keyOf(from, to)
         if (key == lastKey) return lastKey
         val transform = line.components[TransformComponent::class.java] ?: return lastKey
 
         transform.setPosition(
-            Vector3((hand.x + contact.x) / 2f, (hand.y + contact.y) / 2f, (hand.z + contact.z) / 2f)
+            Vector3((from.x + to.x) / 2f, (from.y + to.y) / 2f, (from.z + to.z) / 2f)
         )
-        transform.setScaleVector(Vector3(ThereminLayout.LINE_RADIUS, length, ThereminLayout.LINE_RADIUS))
+        transform.setScaleVector(Vector3(radius, length, radius))
         transform.setQuaternion(lineQuaternion(dx, dy, dz, length))
         return key
     }
@@ -617,15 +657,15 @@ class ThereminSystem : System() {
         }
     }
 
-    private fun keyOf(hand: Vec3, contact: Vec3): Long {
+    private fun keyOf(a: Vec3, b: Vec3): Long {
         fun q(v: Float): Long = (v * 2000f).toLong()
         var h = 17L
-        h = h * 31 + q(hand.x)
-        h = h * 31 + q(hand.y)
-        h = h * 31 + q(hand.z)
-        h = h * 31 + q(contact.x)
-        h = h * 31 + q(contact.y)
-        h = h * 31 + q(contact.z)
+        h = h * 31 + q(a.x)
+        h = h * 31 + q(a.y)
+        h = h * 31 + q(a.z)
+        h = h * 31 + q(b.x)
+        h = h * 31 + q(b.y)
+        h = h * 31 + q(b.z)
         return h
     }
 
@@ -685,6 +725,9 @@ class ThereminSystem : System() {
 
         /** 连线短到几乎没有时不画音高标尺(会退化成一根竖线)。 */
         const val MIN_RULER_LENGTH_M = 0.002f
+
+        /** 轴模式那条"不参与音高"的垂线比主测距线细多少。 */
+        const val AUX_LINE_RADIUS_SCALE = 0.6f
 
         const val GRAB_REACH_X_M = 0.60f
         const val GRAB_REACH_Z_M = 0.60f

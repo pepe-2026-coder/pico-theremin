@@ -89,7 +89,8 @@ class SongTest {
         assertTrue(clips.isNotEmpty())
         assertEquals(clips.sortedBy { it.order }, clips)
         assertTrue(clips.all { it.notes.isNotEmpty() && it.title.isNotBlank() })
-        assertTrue(clips.all { it.license == "公有领域" })
+        // 每首曲子都要写清楚许可(MIDI 导入的转录可以带 CC 许可,不一定都是公有领域)
+        assertTrue(clips.all { !it.license.isNullOrBlank() })
     }
 
     // --- 移调 ---

@@ -71,6 +71,9 @@ class SamplePreviewTest {
 
     private fun renderDemo(timbre: Timbre, bank: Map<Timbre, InstrumentSamples>): Rendered {
         val circuit = ThereminCircuit()
+        // 这个测试只关心采样本身的音准/音色,和"线性度"这个演奏手感参数无关:
+        // 固定成做过线性化的设定,免得默认线性度改动(现在是 0)让音高场过陡、干扰频域检查。
+        circuit.softeningM = 0.07
         circuit.lowBeatHz = NoteNames.hzFromMidi(36)
         circuit.topBeatHz = NoteNames.hzFromMidi(84)
         val synth = HeterodyneSynth(circuit, sampleRate)

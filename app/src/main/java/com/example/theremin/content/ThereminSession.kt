@@ -6,6 +6,7 @@ import com.example.theremin.audio.Song
 import com.example.theremin.audio.SongLibrary
 import com.example.theremin.audio.Timbre
 import com.example.theremin.audio.ThereminCircuit
+import com.example.theremin.engine.PitchControlMode
 import com.example.theremin.engine.Telemetry
 import com.example.theremin.game.GameCommand
 import com.example.theremin.game.GameDifficulty
@@ -59,7 +60,20 @@ object ThereminSession {
 
     /** 每种乐器录音覆盖的音域(MIDI 音符号);没有录音的音色不在里面。 */
     val sampleRanges = mutableStateOf<Map<Timbre, IntRange>>(emptyMap())
+    /** 音场线性化(米),0 = 最接近真实电路,默认 0;越大音高随距离越均匀、越好弹。 */
     val softening = mutableStateOf(ThereminCircuit.DEFAULT_SOFTENING_M.toFloat())
+
+    /**
+     * 音高控制方式:真实距离(默认)/ 桌面 X 轴(只算左右)/ 桌面 Y 轴(只算前后)。
+     * 只改"音高量哪一段距离",音域、音色、音量手势都不受影响;选择会记进 SharedPreferences。
+     */
+    val pitchControlMode = mutableStateOf(PitchControlMode.DEFAULT)
+
+    /** 改音高控制方式并记住它(设置页和演奏面板设置页共用这一个入口)。 */
+    fun setPitchControlMode(mode: PitchControlMode) {
+        pitchControlMode.value = mode
+        PlayPlacement.savePitchControlMode(mode)
+    }
 
     /** 音域的最低音(MIDI 音符号,36 = C2)。 */
     val lowMidi = mutableStateOf(36)
@@ -86,8 +100,11 @@ object ThereminSession {
     /** 简单演奏时由 GameSystem 每帧写入的"音高覆盖"(Hz);真实演奏时是 null。 */
     var gamePitchOverrideHz: Double? = null
 
-    /** 简单演奏时把音量固定住(不用左手在音量环上方也出声);真实演奏时是 null。 */
-    var gameVolumeOverrideGain: Double? = null
+    /**
+     * 简单演奏时的手部区域门限(0/1):手不在琴正前方那块区域里时静音。
+     * 音高覆盖值不随手的进出清空,免得手在区域边缘抖一下就换音。
+     */
+    var gamePitchGate: Double? = null
 
     /**
      * 游戏面板的"调整模式":这时和自由演奏完全一样 —— 可以抓桌、捏边加宽、进设置页。
@@ -107,6 +124,12 @@ object ThereminSession {
     /** 场景里的目标环和手→目标连线:PlayStage 搭好后放这里,GameSystem 每帧更新。 */
     var gameMarkers: GameMarkers? = null
 
+    /**
+     * 游戏反馈的"减少特效"开关:把跑道抖动、闪光和粒子量减半。
+     * 给怕晕/怕闪的玩家用(VR 里尤其重要),在游戏准备页的调整模式里切换。
+     */
+    val reduceJuice = mutableStateOf(false)
+
     /** 演奏期间共享空间窗口是否被最小化。 */
     val windowMinimized = mutableStateOf(false)
 
@@ -118,6 +141,15 @@ object ThereminSession {
      * 演奏面板设置页里的开关,默认开:演奏时一眼能看到手停在哪个音上。
      */
     val pitchRuler = mutableStateOf(true)
+
+    /**
+     * 演奏 Stage 显示虚拟环境(整座剧院)还是真实房间。二选一,不做百分比。
+     *
+     * 这里必须由应用自己控制,不能交给系统的 Progressive 沉浸度:那个旋钮会把**整个 Stage**的
+     * 虚拟内容按比例淡掉,琴、桌子、面板会跟着剧院一起消失(见 [PlayEnvironment.kt] 的说明)。
+     * 演奏面板和游戏调整模式的设置页里各有一个「虚拟环境」开关改它,下次演奏恢复上次的选择。
+     */
+    val virtualEnvironment = mutableStateOf(true)
 
     val trackingStatus = mutableStateOf("未启动")
     val handSource = mutableStateOf("无")

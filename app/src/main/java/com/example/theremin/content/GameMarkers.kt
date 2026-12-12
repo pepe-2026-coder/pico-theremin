@@ -67,9 +67,11 @@ class GameMarkers {
             return
         }
         val contact = engine.pitchContact
-        val dx = hand.x - contact.x
-        val dy = hand.y - contact.y
-        val dz = hand.z - contact.z
+        // 目标环落在"参与音高的测距线"上:真实距离时这根线连到手,轴模式时它是一根沿桌面轴的线
+        val foot = engine.pitchFootPoint ?: hand
+        val dx = foot.x - contact.x
+        val dy = foot.y - contact.y
+        val dz = foot.z - contact.z
         val handDistance = sqrt(dx * dx + dy * dy + dz * dz)
         if (handDistance < MIN_DIRECTION_M) {
             hide()
@@ -79,7 +81,7 @@ class GameMarkers {
         val uy = dy / handDistance
         val uz = dz / handDistance
 
-        // 目标环落在"天线最近点 → 手"这条射线上,距离由电路反解 —— 也就是音高标尺上该音的那一格
+        // 目标环落在测距线上,距离由电路反解 —— 也就是音高标尺上该音的那一格
         val targetDistance = GameTargets.handDistanceM(engine.circuit, targetMidi)
         if (!targetDistance.isFinite()) {
             hide()

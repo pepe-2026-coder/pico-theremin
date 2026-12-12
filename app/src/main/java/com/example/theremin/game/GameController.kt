@@ -87,17 +87,18 @@ class GameController {
     }
 
     /**
-     * 每帧推进:[deltaSeconds] 来自渲染时钟,[playerMidi] 是这一帧的手部音高。
+     * 每帧推进:[deltaSeconds] 来自渲染时钟,[playerMidi] 是这一帧的手部音高,
+     * [volumeLevel] 是左手音量面的高度 0..1(见 [GameDynamics])。
      * 先消费命令再推进游戏时钟,这样点「开始」的同一帧就进入倒计时。
      */
-    fun tick(deltaSeconds: Float, playerMidi: Float?) {
+    fun tick(deltaSeconds: Float, playerMidi: Float?, volumeLevel: Float = 1f) {
         time += deltaSeconds
         this.playerMidi = playerMidi
         pending?.let {
             pending = null
             handle(it)
         }
-        session?.update(time, playerMidi)
+        session?.update(time, playerMidi, volumeLevel)
     }
 
     /** 离开游戏(结束演奏)时清空这一局,保留曲目 / 音域 / 难度设置。 */
@@ -111,8 +112,8 @@ class GameController {
     }
 
     /** 面板要的一帧快照。 */
-    fun hud(hint: String = ""): GameHud =
-        GameHud.from(session, songTitle, difficulty, playable, time, hint)
+    fun hud(hint: String = "", volumeLevel: Float = 0f): GameHud =
+        GameHud.from(session, songTitle, difficulty, playable, time, hint, volumeLevel)
 
     private fun handle(command: GameCommand) {
         when (command) {

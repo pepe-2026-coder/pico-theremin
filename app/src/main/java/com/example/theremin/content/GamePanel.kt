@@ -1,7 +1,12 @@
 package com.example.theremin.content
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.keyframes
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,16 +22,22 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -34,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.theremin.audio.NoteNames
 import com.example.theremin.game.GameDifficulty
+import com.example.theremin.game.GameDynamics
 import com.example.theremin.game.GameHud
 import com.example.theremin.game.GamePlayMode
 import com.example.theremin.game.GameSession
@@ -47,7 +59,7 @@ import kotlin.math.ceil
 
 /** 游戏面板尺寸:比演奏面板高一点,多一行"演奏模式"选择。 */
 internal const val GAME_PANEL_WIDTH_DP = 420
-internal const val GAME_PANEL_HEIGHT_DP = 480
+internal const val GAME_PANEL_HEIGHT_DP = 540
 
 /** 主按钮 / 次按钮高度。 */
 private val GAME_PRIMARY_HEIGHT = 64.dp
@@ -108,6 +120,32 @@ fun GamePanel(
     }
 }
 
+/**
+ * 一次性"弹一下"的缩放:只在 [trigger] 变化时重播。
+ *
+ * 面板每 33ms 收到一份新快照,数值没变时 LaunchedEffect 的 key 不变、动画不会被重启,
+ * 所以 1.0 → [peak] → 1.0 一定能完整跑完,并在 [duration] ms 内回到 1f 静止。
+ * [trigger] 为 null(比如连击断了、分数还是 0)时只把缩放复位。
+ */
+@Composable
+private fun rememberPopScale(
+    trigger: Int?,
+    peak: Float,
+    duration: Int = 260,
+    peakAt: Int = 70,
+): Float {
+    val scale = remember { Animatable(1f) }
+    LaunchedEffect(trigger) {
+        scale.snapTo(1f)
+        if (trigger == null) return@LaunchedEffect
+        scale.animateTo(1f, keyframes {
+            durationMillis = duration
+            peak at peakAt
+        })
+    }
+    return scale.value
+}
+
 /** 准备页:曲目、难度、手势提示、开始。 */
 @Composable
 private fun ColumnScope.ReadyPage(
@@ -157,14 +195,14 @@ private fun ColumnScope.ReadyPage(
         text = if (playMode == GamePlayMode.REAL) {
             "真实演奏:音高按手到天线的距离,右手跟着标尺上的目标环找音"
         } else {
-            "简单演奏:右手在跑道哪一格就发哪个音,完全和跑道音符对齐"
+            "简单演奏:右手横移到音符所在的那一栏,手在哪一栏就发哪个音"
         },
         style = consoleCaptionStyle(),
         color = ConsoleColor.dim,
         maxLines = 2,
     )
     Text(
-        text = "只判音准 · 不判起音和节奏",
+        text = "左手抬音量面够到音符块才算击中 · 只判音准和音量",
         style = consoleCaptionStyle(),
         color = ConsoleColor.muted,
         maxLines = 1,
@@ -227,19 +265,49 @@ private fun ColumnScope.CountdownPage(hud: GameHud, onExit: () -> Unit) {
     )
     Spacer(Modifier.weight(1f))
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(
-            text = ceil(hud.countdown).toInt().coerceAtLeast(1).toString(),
-            style = PicoTheme.typography.displayMedium.copy(
-                fontSize = 84.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 0.sp,
-            ),
-            color = ConsoleColor.brassBright,
-            maxLines = 1,
-        )
+        // 数字每秒换一次,key 是数字本身:同一秒里的快照更新不会重启弹跳
+        val digit = ceil(hud.countdown).toInt().coerceAtLeast(1)
+        val digitPop = remember { Animatable(1f) }
+        LaunchedEffect(digit) {
+            digitPop.snapTo(1.22f)
+            digitPop.animateTo(1f, tween(durationMillis = 280, easing = FastOutSlowInEasing))
+        }
+        // 圆环进度:countdown/3 从满到空。外框尺寸写死 96dp,不跟数字的行高走;
+        // 圆环用 matchParentSize 叠在数字后面,不额外撑高面板(页面里两段 weight 空白吸收这点高度)。
+        val ring = (hud.countdown / GameSession.COUNTDOWN_SECONDS).coerceIn(0f, 1f)
+        Box(Modifier.size(96.dp), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.matchParentSize()) {
+                val strokeWidth = 6.dp.toPx()
+                val radius = size.minDimension * 0.5f - strokeWidth
+                drawCircle(ConsoleColor.brass.copy(alpha = 0.14f), radius, style = Stroke(strokeWidth))
+                if (ring > 0f) {
+                    drawArc(
+                        color = ConsoleColor.brassBright,
+                        startAngle = -90f,
+                        sweepAngle = 360f * ring,
+                        useCenter = false,
+                        topLeft = Offset(center.x - radius, center.y - radius),
+                        size = Size(radius * 2f, radius * 2f),
+                        style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
+                    )
+                }
+            }
+            Text(
+                text = digit.toString(),
+                modifier = Modifier.graphicsLayer(scaleX = digitPop.value, scaleY = digitPop.value),
+                style = PicoTheme.typography.displayMedium.copy(
+                    fontSize = 84.sp,
+                    lineHeight = 88.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.sp,
+                ),
+                color = ConsoleColor.brassBright,
+                maxLines = 1,
+            )
+        }
         Spacer(Modifier.height(6.dp))
         Text(
-            text = "右手放到音高天线旁 · 左手抬离音量环",
+            text = "右手放到琴正前方 · 左手抬到音量环上方",
             style = consoleCaptionStyle(),
             color = ConsoleColor.dim,
             maxLines = 2,
@@ -266,6 +334,9 @@ private fun ColumnScope.PlayingPage(
         abs(cents) <= hud.difficulty.goodCents -> ConsoleColor.brassBright
         else -> ConsoleColor.danger
     }
+    // 只在数值真的变了时弹:连击断了(0)不弹,分数从 0 开始时也不弹
+    val comboPop = rememberPopScale(hud.combo.takeIf { it > 0 }, peak = 1.35f, duration = 260, peakAt = 70)
+    val scorePop = rememberPopScale(hud.score.takeIf { it > 0 }, peak = 1.12f, duration = 190, peakAt = 55)
     ConsoleHeader(
         eyebrow = "ARCADE MODE",
         title = "演奏中",
@@ -317,6 +388,7 @@ private fun ColumnScope.PlayingPage(
             Eyebrow("SCORE", color = ConsoleColor.muted)
             Text(
                 text = hud.score.toString(),
+                modifier = Modifier.graphicsLayer(scaleX = scorePop, scaleY = scorePop),
                 style = PicoTheme.typography.displaySmall.copy(
                     fontSize = 26.sp,
                     fontWeight = FontWeight.Bold,
@@ -331,7 +403,25 @@ private fun ColumnScope.PlayingPage(
     Spacer(Modifier.height(8.dp))
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         MetricTile("下一个", noteName(hud.nextTargetMidi), Modifier.weight(1f).height(48.dp))
-        MetricTile("连击", hud.combo.toString(), Modifier.weight(0.6f).height(48.dp))
+        ComboTile(hud.combo, comboPop, Modifier.weight(0.6f).height(48.dp))
+    }
+
+    Spacer(Modifier.height(8.dp))
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Eyebrow("VOLUME", color = ConsoleColor.muted)
+        Spacer(Modifier.width(10.dp))
+        VolumeMeter(hud.volumeLevel, hud.targetVolume, Modifier.weight(1f).height(8.dp))
+        Spacer(Modifier.width(10.dp))
+        Text(
+            text = volumeText(hud.volumeLevel, hud.targetVolume),
+            style = PicoTheme.typography.labelSmall.copy(letterSpacing = 0.4.sp),
+            color = if (hud.targetVolume != null && hud.volumeLevel + GameDynamics.VOLUME_TOLERANCE < hud.targetVolume!!) {
+                ConsoleColor.danger
+            } else {
+                ConsoleColor.muted
+            },
+            maxLines = 1,
+        )
     }
 
     Spacer(Modifier.height(10.dp))
@@ -382,6 +472,21 @@ private fun ColumnScope.SummaryPage(
     onExit: () -> Unit,
 ) {
     val summary = hud.summary
+    // 盖章:评级字母一出现就先放大到 1.5 倍,再砸回 1.0(过冲一点),0.3 秒内收尾
+    val rankPop = remember { Animatable(1f) }
+    LaunchedEffect(summary?.rank) {
+        val rank = summary?.rank
+        if (rank == null) {
+            rankPop.snapTo(1f)
+            return@LaunchedEffect
+        }
+        rankPop.snapTo(1.5f)
+        rankPop.animateTo(1f, keyframes {
+            durationMillis = 300
+            0.92f at 150
+            1.04f at 230
+        })
+    }
     ConsoleHeader(
         eyebrow = "RESULT",
         title = "本曲结束",
@@ -394,6 +499,7 @@ private fun ColumnScope.SummaryPage(
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
         Text(
             text = summary?.rank ?: "-",
+            modifier = Modifier.graphicsLayer(scaleX = rankPop.value, scaleY = rankPop.value),
             style = PicoTheme.typography.displaySmall.copy(
                 fontSize = 56.sp,
                 fontWeight = FontWeight.Bold,
@@ -454,6 +560,57 @@ private fun ColumnScope.SummaryPage(
     ExitButton(onExit, Modifier.fillMaxWidth().height(GAME_SECONDARY_HEIGHT))
     Spacer(Modifier.height(8.dp))
     FootHint(hud.hint.ifBlank { "${playMode.label} · ${hud.difficulty.label} · 只判音准" })
+}
+
+/**
+ * 连击读数格:和 [MetricTile] 同一套尺寸和配色,多两样东西 ——
+ *
+ * 连击 >0 时数字换成指示灯绿,并在背后叠一层同色低透明度的大字做光晕
+ * (不依赖字体 shadow,换渲染后端也还在);数字跟着 [pop] 弹一下。
+ */
+@Composable
+private fun ComboTile(combo: Int, pop: Float, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(CONSOLE_TILE_RADIUS)
+    val valueStyle = consoleValueStyle().copy(fontWeight = FontWeight.Bold)
+    Column(
+        modifier = modifier
+            .clip(shape)
+            .background(Brush.verticalGradient(listOf(ConsoleColor.surfaceRaised, ConsoleColor.surface)))
+            .border(1.dp, Color.White.copy(alpha = 0.05f), shape)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(
+            text = "连击",
+            style = PicoTheme.typography.labelSmall.copy(letterSpacing = 0.6.sp),
+            color = ConsoleColor.muted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(2.dp))
+        Box {
+            if (combo > 0) {
+                Text(
+                    text = combo.toString(),
+                    modifier = Modifier.graphicsLayer(
+                        scaleX = pop * 1.16f,
+                        scaleY = pop * 1.16f,
+                        alpha = 0.28f,
+                    ),
+                    style = valueStyle,
+                    color = ConsoleColor.lamp,
+                    maxLines = 1,
+                )
+            }
+            Text(
+                text = combo.toString(),
+                modifier = Modifier.graphicsLayer(scaleX = pop, scaleY = pop),
+                style = valueStyle,
+                color = if (combo > 0) ConsoleColor.lamp else ConsoleColor.ivory,
+                maxLines = 1,
+            )
+        }
+    }
 }
 
 /** 演奏模式:真实演奏 / 简单演奏。 */
@@ -517,7 +674,7 @@ private fun ColumnScope.AdjustPage(
         maxLines = 2,
     )
     Text(
-        text = "设置:音高标尺、线性度、明亮度",
+        text = "设置:音高标尺、虚拟环境、线性度、明亮度",
         style = consoleCaptionStyle(),
         color = ConsoleColor.dim,
         maxLines = 2,
@@ -576,7 +733,7 @@ private fun ColumnScope.AdjustPage(
     FootHint("完成后回到游戏面板,开始时设置锁定")
 }
 
-/** 调整模式里的设置页:和自由演奏的设置页同一套控件(音高标尺 / 线性度 / 明亮度)。 */
+/** 调整模式里的设置页:和自由演奏的设置页同一套控件(音高标尺 / 虚拟环境 / 减少特效 / 线性度 / 明亮度)。 */
 @Composable
 private fun ColumnScope.AdjustSettingsPage(onBack: () -> Unit) {
     Row(
@@ -615,6 +772,17 @@ private fun ColumnScope.AdjustSettingsPage(onBack: () -> Unit) {
         description = "右手连线上标出每个标准音的位置,按音级配色",
         checked = ThereminSession.pitchRuler.value,
     ) { ThereminSession.pitchRuler.value = it }
+    SwitchRow(
+        title = "减少震动 / 闪光",
+        description = "怕晕或怕闪时用:跑道抖动、闪光和粒子减半",
+        checked = ThereminSession.reduceJuice.value,
+    ) { ThereminSession.reduceJuice.value = it }
+    // 只切剧院/真实房间(见 TheaterScene.setVisible),琴、跑道和面板始终清晰
+    SwitchRow(
+        title = "虚拟环境",
+        description = "开 = 剧院场景,关 = 真实房间;琴和跑道始终可见",
+        checked = ThereminSession.virtualEnvironment.value,
+    ) { ThereminSession.virtualEnvironment.value = it }
 
     Spacer(Modifier.weight(1f))
 
@@ -751,6 +919,41 @@ private fun FootHint(text: String) {
         )
     }
 }
+
+/** 音量面高度:当前抬起的高度 + 这个音要够到的目标高度(竖线)。 */
+@Composable
+private fun VolumeMeter(current: Float, target: Float?, modifier: Modifier) {
+    Canvas(modifier) {
+        val radius = CornerRadius(size.height / 2f)
+        drawRoundRect(Color.White.copy(alpha = 0.08f), size = size, cornerRadius = radius)
+        val filled = size.width * current.coerceIn(0f, 1f)
+        if (filled > 1f) {
+            drawRoundRect(
+                brush = Brush.horizontalGradient(
+                    listOf(ConsoleColor.lamp.copy(alpha = 0.55f), ConsoleColor.lamp),
+                ),
+                size = Size(filled, size.height),
+                cornerRadius = radius,
+            )
+        }
+        if (target != null) {
+            val x = size.width * target.coerceIn(0f, 1f)
+            drawLine(
+                color = ConsoleColor.brassBright,
+                start = Offset(x, -2f),
+                end = Offset(x, size.height + 2f),
+                strokeWidth = 2f,
+            )
+        }
+    }
+}
+
+private fun volumeText(current: Float, target: Float?): String =
+    if (target == null) {
+        String.format(Locale.US, "%.0f%%", current * 100f)
+    } else {
+        String.format(Locale.US, "%.0f / %.0f%%", current * 100f, target * 100f)
+    }
 
 /** 进度条:黄铜到亮黄铜的渐变。 */
 @Composable

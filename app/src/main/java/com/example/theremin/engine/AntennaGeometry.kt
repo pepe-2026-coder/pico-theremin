@@ -95,6 +95,20 @@ object ThereminLayout {
         volumeLoopCenter.y,
         volumeLoopCenter.z,
     )
+
+    /** 游戏演奏区域的右边界比音高天线再收进来多少(米):右手一般在音高天线左边活动。 */
+    const val PLAY_AREA_ANTENNA_CLEARANCE_M = 0.035f
+
+    /** 游戏演奏区域最小半宽(米):乐器收到最窄时也留够左右移动的余地。 */
+    const val PLAY_AREA_MIN_HALF_WIDTH_M = 0.22f
+
+    /**
+     * 游戏演奏区域的半宽(米):以乐器中线对称,右边界收到音高天线内侧一点。
+     * 跑道宽度 = 2 × 这个值,跟着加宽一起变。
+     */
+    fun playAreaHalfWidth(stretch: Float): Float =
+        (pitchRodBaseAt(stretch).x - PLAY_AREA_ANTENNA_CLEARANCE_M)
+            .coerceAtLeast(PLAY_AREA_MIN_HALF_WIDTH_M)
 }
 
 object AntennaGeometry {

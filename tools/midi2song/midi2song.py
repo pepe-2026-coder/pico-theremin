@@ -19,9 +19,10 @@
     文件里有变速时只发警告:这个乐器按恒速播放,变速要靠人工处理。
   * 自动挑一条轨道/通道当旋律(音符最多;一样多时取平均音高更高的那条),
     也可以用 --track / --channel 指定。
-  * 单声部化:后一个音开始时截断前一个音,重叠会被去掉。
+  * 单声部化:跟踪"任意时刻响着的最高的音",内声部起音不会截断旋律长音。
   * 起点和时值量化到 --grid(默认 1/16 拍);量化后时值不足一格的按一格算。
-  * 力度按整首里最响的音归一化,只有明显更轻的音才写出来(:力度),免得文件里全是数字。
+  * 力度 = 音符力度 × 通道音量(CC7)/表情(CC11)。LilyPond 这类记谱软件把 \\p、\\f、
+    渐强渐弱写在 CC7 上,不读它整首曲子就是一个音量。只有明显更轻的音才写出来(:力度)。
 
 只依赖 Python 标准库。
 """
@@ -36,6 +37,10 @@ NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
 # 力度低于最响的多少比例才写进文件
 VELOCITY_PRINT_RATIO = 0.95
 
+# MIDI 规范的默认控制器值:通道音量(CC7)默认 100,表情(CC11)默认 127
+DEFAULT_CHANNEL_VOLUME = 100
+DEFAULT_EXPRESSION = 127
+
 
 class MidiError(Exception):
     """MIDI 文件结构有问题。"""
@@ -48,6 +53,7 @@ class RawNote:
     midi: int
     velocity: int
     channel: int
+    volume: float = 1.0  # 音符开始时的通道音量/表情(CC7 · CC11),0..1
 
 
 @dataclass
@@ -91,14 +97,28 @@ def read_vlq(data, pos):
     raise MidiError("可变长度整数超过 4 字节")
 
 
-def parse_track(body, index, tempos, time_signatures):
-    """解析一条轨道,返回它的 Voice 列表(按通道分组)。"""
+def parse_track(body, index, tempos, time_signatures, dynamics=True):
+    """解析一条轨道,返回它的 Voice 列表(按通道分组)。
+
+    [dynamics] 为 True 时,把 CC7(通道音量)和 CC11(表情)在音符开始时的取值
+    记进 [RawNote.volume];LilyPond 的 \\p / \\f / 渐强渐弱就走这两个控制器。
+    """
     pos = 0
     tick = 0
     status = None
     name = ""
     open_notes = {}
     notes = []
+    cc7 = {}
+    cc11 = {}
+
+    def channel_volume(channel):
+        if not dynamics:
+            return 1.0
+        # MIDI 默认:通道音量 100,表情 127;没有控制器事件时这个系数会被后面归一化掉
+        return (cc7.get(channel, DEFAULT_CHANNEL_VOLUME) / 127.0) * (
+            cc11.get(channel, DEFAULT_EXPRESSION) / 127.0
+        )
 
     while pos < len(body):
         delta, pos = read_vlq(body, pos)
@@ -151,17 +171,24 @@ def parse_track(body, index, tempos, time_signatures):
         second = body[pos + 1]
         pos += 2
 
+        if kind == 0xB0:  # controller
+            if first == 7:
+                cc7[channel] = second
+            elif first == 11:
+                cc11[channel] = second
+            continue
+
         if kind == 0x90 and second > 0:
-            open_notes[(channel, first)] = (tick, second)
+            open_notes[(channel, first)] = (tick, second, channel_volume(channel))
         elif kind == 0x80 or (kind == 0x90 and second == 0):
             opened = open_notes.pop((channel, first), None)
             if opened is not None and tick > opened[0]:
-                notes.append(RawNote(opened[0], tick, first, opened[1], channel))
+                notes.append(RawNote(opened[0], tick, first, opened[1], channel, opened[2]))
 
     # 没收尾的音按轨道结束时间算
-    for (channel, pitch), (start, velocity) in open_notes.items():
+    for (channel, pitch), (start, velocity, volume) in open_notes.items():
         if tick > start:
-            notes.append(RawNote(start, tick, pitch, velocity, channel))
+            notes.append(RawNote(start, tick, pitch, velocity, channel, volume))
 
     voices = {}
     for note in notes:
@@ -169,7 +196,7 @@ def parse_track(body, index, tempos, time_signatures):
     return list(voices.values())
 
 
-def parse_smf(data):
+def parse_smf(data, dynamics=True):
     """返回 (division, voices, tempos, time_signatures)。"""
     if len(data) < 14 or data[:4] != b"MThd":
         raise MidiError("不是 MIDI 文件(缺少 MThd)")
@@ -191,7 +218,7 @@ def parse_smf(data):
         body = data[pos + 8:pos + 8 + length]
         if len(body) != length:
             raise MidiError(f"第 {index} 条轨道被截断")
-        voices.extend(parse_track(body, index, tempos, time_signatures))
+        voices.extend(parse_track(body, index, tempos, time_signatures, dynamics))
         pos += 8 + length
 
     voices = [v for v in voices if v.notes]
@@ -216,13 +243,68 @@ def choose_voice(voices, track=None, channel=None):
     return max(candidates, key=lambda v: (len(v.notes), v.mean_pitch))
 
 
-def quantize(notes, division, grid):
-    """tick → 拍,并把起点和时值吸到网格上。"""
-    snapped = []
+def skyline(notes):
+    """把一条有复调/和弦的轨道压成"任意时刻最高的那个音"。
+
+    只取"每个起始时刻的最高音"是不够的:SATB 或钢琴谱里,内声部会在旋律长音
+    还在响的时候起新的音,按起始时刻取音会把长音截断、再插进一个内声部音
+    (《欢乐颂》的 "G F E D" 会被拆成 "G F D E")。
+    所以这里跟踪"此刻响着的最高的音":它变了才换音,内声部起音不影响它。
+
+    返回 [(start_tick, end_tick, midi, velocity)];同音高的重复音会切成两段。
+    """
+    events = []
     for note in notes:
-        start = round(note.start / division / grid) * grid
-        beats = round((note.end - note.start) / division / grid) * grid
-        snapped.append((start, max(grid, beats), note.midi, note.velocity))
+        velocity = note.velocity * note.volume
+        events.append((note.start, 1, note.midi, velocity))
+        events.append((note.end, 0, note.midi, velocity))
+    # 同一 tick 上先处理 note-off,再处理 note-on:重复音才能分开
+    events.sort(key=lambda item: (item[0], item[1]))
+
+    active = {}  # 音高 -> [数量, 力度]
+    segments = []
+    current = None  # (pitch, velocity, start_tick)
+    for tick, kind, pitch, velocity in events:
+        if kind == 0:
+            entry = active.get(pitch)
+            if entry is not None:
+                entry[0] -= 1
+                if entry[0] <= 0:
+                    del active[pitch]
+        else:
+            entry = active.get(pitch)
+            if entry is None:
+                active[pitch] = [1, velocity]
+            else:
+                entry[0] += 1
+
+        top = max(active) if active else None
+        # 同一个音高在不间断地响的时候又来了一个(两个音叠在一起),也算重复音
+        restart = (
+            kind == 1
+            and current is not None
+            and top == current[0]
+            and pitch == top
+            and active[top][0] > 1
+        )
+        if top != (current[0] if current else None) or restart:
+            if current is not None and tick > current[2]:
+                segments.append((current[2], tick, current[0], current[1]))
+            current = None if top is None else (top, active[top][1], tick)
+    if current is not None and events:
+        end = events[-1][0]
+        if end > current[2]:
+            segments.append((current[2], end, current[0], current[1]))
+    return segments
+
+
+def quantize(notes, division, grid):
+    """先压成单声部(取最高的音线),再把起点和时值吸到网格上。"""
+    snapped = []
+    for start_tick, end_tick, midi, velocity in skyline(notes):
+        start = round(start_tick / division / grid) * grid
+        beats = round((end_tick - start_tick) / division / grid) * grid
+        snapped.append((start, max(grid, beats), midi, velocity))
     snapped.sort(key=lambda item: (item[0], -item[2]))
 
     # 同一个位置上叠着的音只留一个(通常是和弦的最高音)
@@ -263,7 +345,7 @@ def format_number(value):
 
 def render_notes(notes, beats_per_bar):
     """把音符排成带小节线的几行。"""
-    peak = max((n.velocity for n in notes), default=127)
+    peak = max(max((n.velocity for n in notes), default=127.0), 1e-6)
     parts = []
     cursor = 0.0
     for note in notes:
@@ -316,8 +398,8 @@ def build_song_text(title, composer, license_note, order, bpm, beats_per_bar, no
 
 
 def convert(data, *, title, composer, license_note, order, track=None, channel=None,
-            grid=0.25, bpm_override=None, source=""):
-    division, voices, tempos, time_signatures = parse_smf(data)
+            grid=0.25, bpm_override=None, source="", dynamics=True):
+    division, voices, tempos, time_signatures = parse_smf(data, dynamics=dynamics)
     voice = choose_voice(voices, track, channel)
 
     tempos.sort(key=lambda item: item[0])
@@ -334,7 +416,10 @@ def convert(data, *, title, composer, license_note, order, track=None, channel=N
     beats_per_bar = 4
     if time_signatures:
         time_signatures.sort(key=lambda item: item[0])
-        beats_per_bar = time_signatures[0][1]
+        # .song 的"拍"是四分音符;6/8 的一小节是 3 个四分音符,不是 6
+        numerator, denominator = time_signatures[0][1], time_signatures[0][2]
+        if numerator > 0 and denominator > 0:
+            beats_per_bar = max(1, int(round(numerator * 4.0 / denominator)))
 
     notes = quantize(voice.notes, division, grid)
     if not notes:
@@ -368,6 +453,12 @@ def main(argv=None):
     parser.add_argument("--channel", type=int, default=None, help="只取这个通道的音符")
     parser.add_argument("--grid", type=float, default=0.25, help="量化网格(拍),默认 0.25")
     parser.add_argument("--bpm", type=float, default=None, help="覆盖文件里的速度")
+    parser.add_argument(
+        "--no-dynamics",
+        action="store_true",
+        help="忽略 CC7/CC11 通道音量,只用音符本来带的力度",
+    )
+    parser.add_argument("--source", default=None, help="写进 # source 的出处,默认用文件名")
     args = parser.parse_args(argv)
 
     if not args.input:
@@ -387,7 +478,8 @@ def main(argv=None):
             channel=args.channel,
             grid=args.grid,
             bpm_override=args.bpm,
-            source=args.input.rsplit("/", 1)[-1],
+            source=args.source or args.input.rsplit("/", 1)[-1],
+            dynamics=not args.no_dynamics,
         )
     except MidiError as error:
         print(f"转换失败:{error}", file=sys.stderr)

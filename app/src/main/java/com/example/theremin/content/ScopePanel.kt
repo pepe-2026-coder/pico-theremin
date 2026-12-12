@@ -41,12 +41,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.theremin.audio.NoteNames
+import com.example.theremin.audio.PitchAxis
 import com.example.theremin.audio.ScopeTrace
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
 import kotlinx.coroutines.delay
 import java.util.Locale
-import kotlin.math.ceil
 
 /** 面板四周留白。 */
 private val SCOPE_PADDING_H = 24.dp
@@ -68,7 +68,9 @@ private val TRACE_PAD_BOTTOM = 18.dp
 
 /**
  * 演奏时正前方那块面板:
- *  - 上面是音高轨迹:横轴是流动的时间,竖轴是音高(按当前音域铺满),每个八度的 C 画一条参考线并标注音名;
+ *  - 上面是音高轨迹:横轴是流动的时间,竖轴是音高(按当前音域铺满),
+ *    音域里每个自然音(白键 C D E F G A B)画一条参考线并标注音名,八度 C 更亮;
+ *    音域拉得很宽、每行放不下时退化成只标 C(见 [PitchAxis]);
  *  - 左边一条音量柱,颜色从黄铜渐变到指示灯绿;
  *  - 下面一小条是示波器,画最近一小段波形。
  *
@@ -219,7 +221,11 @@ private fun VolumeColumn(modifier: Modifier, gain: Float) {
     }
 }
 
-/** 音高轨迹:竖轴按当前音域铺满,每个八度的 C 画一条参考线并标注音名。 */
+/**
+ * 音高轨迹:竖轴按当前音域铺满,音域里每个自然音(白键)画一条参考线并标注音名。
+ * 每个八度的 C 线更亮、标签更醒目,方便数八度;半音不画线,免得 48 个半音糊成一片。
+ * 音域太宽、每行放不下时由 [PitchAxis] 自动退化成只标 C。
+ */
 @Composable
 private fun PitchTrace(
     modifier: Modifier,
@@ -268,26 +274,49 @@ private fun PitchTrace(
         }
 
         val span = (highMidi - lowMidi).coerceAtLeast(1).toFloat()
-        var note = ceil(lowMidi / 12f).toInt() * 12
-        axisPaint.color = ConsoleColor.muted.copy(alpha = 0.85f).toArgb()
-        axisPaint.textSize = 9.sp.toPx()
+        // 竖轴音名刻度:默认音域 C2–C6(48 个半音)会标出全部 29 个自然音;
+        // 音域拉到最宽时每行不足 10.5dp,自动退化成只标 C(见 PitchAxis)。
+        val naturalCount = PitchAxis.naturalTicks(lowMidi, highMidi).size
+        val rowHeightDp = if (naturalCount > 0) (plotH / density) / naturalCount else 0f
+        val ticks = PitchAxis.ticks(lowMidi, highMidi, rowHeightDp)
+        val labelSizeSp = when {
+            rowHeightDp >= 15f -> 10f
+            rowHeightDp >= 12.5f -> 9f
+            else -> 8f
+        }
         axisPaint.textAlign = Paint.Align.LEFT
-        while (note <= highMidi) {
-            val y = bottom - plotH * (note - lowMidi) / span
-            drawLine(
-                color = ConsoleColor.brass.copy(alpha = 0.14f),
-                start = Offset(left, y),
-                end = Offset(right, y),
-                strokeWidth = 1f,
-            )
-            val label = NoteNames.nameOf(note)
+        for (tick in ticks) {
+            val y = bottom - plotH * (tick.midi - lowMidi) / span
+            // 八度 C 的字号再大一号,和其余自然音拉开层次
+            axisPaint.textSize = (labelSizeSp + if (tick.octaveMark) 1f else 0f).sp.toPx()
+            if (tick.octaveMark) {
+                // 八度线:黄铜色、稍粗,数八度看它
+                drawLine(
+                    color = ConsoleColor.brass.copy(alpha = 0.20f),
+                    start = Offset(left, y),
+                    end = Offset(right, y),
+                    strokeWidth = 1.2.dp.toPx(),
+                )
+            } else {
+                // 其余自然音的参考线压得很淡,只用来对位,不抢轨迹的视线
+                drawLine(
+                    color = Color.White.copy(alpha = 0.05f),
+                    start = Offset(left, y),
+                    end = Offset(right, y),
+                    strokeWidth = 1f,
+                )
+            }
+            axisPaint.color = if (tick.octaveMark) {
+                ConsoleColor.brassBright.copy(alpha = 0.95f).toArgb()
+            } else {
+                ConsoleColor.dim.copy(alpha = 0.85f).toArgb()
+            }
             drawContext.canvas.nativeCanvas.drawText(
-                label,
+                NoteNames.nameOf(tick.midi),
                 right + 8.dp.toPx(),
                 y + axisPaint.textSize * 0.35f,
                 axisPaint,
             )
-            note += 12
         }
 
         axisPaint.color = ConsoleColor.faint.copy(alpha = 0.9f).toArgb()

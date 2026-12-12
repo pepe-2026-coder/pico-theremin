@@ -37,11 +37,34 @@ def meta(delta, payload):
     return (delta, payload)
 
 
-def conductor_track(tempo=500_000, beats_per_bar=4):
-    """只有 tempo 和拍号,没有音符。"""
+def conductor_track(tempo=500_000, beats_per_bar=4, denominator_power=2):
+    """只有 tempo 和拍号,没有音符。[denominator_power] 是 2 的幂,2 = 4/4,3 = 6/8。"""
     body = bytearray()
     body += vlq(0) + b"\xff\x51\x03" + tempo.to_bytes(3, "big")
-    body += vlq(0) + b"\xff\x58\x04" + bytes([beats_per_bar, 2, 24, 8])
+    body += vlq(0) + b"\xff\x58\x04" + bytes([beats_per_bar, denominator_power, 24, 8])
+    body += vlq(0) + b"\xff\x2f\x00"
+    return b"MTrk" + struct.pack(">I", len(body)) + bytes(body)
+
+
+def note_and_cc_track(notes, ccs, name="", channel=0):
+    """notes: [(start_tick, duration_ticks, pitch, velocity)];
+    ccs: [(tick, controller, value)]。和音符写在同一条轨道里,控制器排在音符前。"""
+    events = []
+    for tick, controller, value in ccs:
+        events.append((tick, 0, bytes([0xB0 | channel, controller, value])))
+    for start, duration, pitch, velocity in notes:
+        events.append((start, 1, bytes([0x90 | channel, pitch, velocity])))
+        events.append((start + duration, 2, bytes([0x80 | channel, pitch, 0])))
+    events.sort(key=lambda item: (item[0], item[1]))
+
+    body = bytearray()
+    if name:
+        encoded = name.encode("utf-8")
+        body += vlq(0) + b"\xff\x03" + vlq(len(encoded)) + encoded
+    last = 0
+    for tick, _, payload in events:
+        body += vlq(tick - last) + payload
+        last = tick
     body += vlq(0) + b"\xff\x2f\x00"
     return b"MTrk" + struct.pack(">I", len(body)) + bytes(body)
 
@@ -222,6 +245,62 @@ class ConvertTest(unittest.TestCase):
     def test_bpm_can_be_overridden(self):
         text, _, _, _ = self.convert(bpm_override=90)
         self.assertIn("# bpm: 90", text)
+
+    def test_channel_volume_becomes_velocity(self):
+        # LilyPond 把渐弱写在 CC7 上:第二个音开始时的通道音量是 64/127
+        notes = [(0, 480, 60, 100), (480, 480, 62, 100), (960, 480, 64, 100)]
+        ccs = [(0, 7, 127), (480, 7, 64)]
+        data = smf([conductor_track(), note_and_cc_track(notes, ccs, name="melody")])
+        text, _, converted, _ = self.convert(data)
+        self.assertEqual(2, sum(1 for n in converted if n.velocity < 100))
+        self.assertIn("D4:1:0.5", text)
+        self.assertIn("E4:1:0.5", text)
+
+    def test_expression_cc11_also_scales_velocity(self):
+        notes = [(0, 480, 60, 100), (480, 480, 62, 100)]
+        ccs = [(480, 11, 64)]
+        data = smf([conductor_track(), note_and_cc_track(notes, ccs, name="melody")])
+        text, _, _, _ = self.convert(data)
+        self.assertIn("D4:1:0.5", text)
+
+    def test_dynamics_can_be_switched_off(self):
+        notes = [(0, 480, 60, 100), (480, 480, 62, 100)]
+        ccs = [(480, 7, 32)]
+        data = smf([conductor_track(), note_and_cc_track(notes, ccs, name="melody")])
+        text, _, _, _ = self.convert(data, dynamics=False)
+        self.assertIn("D4:1", text)
+        self.assertNotIn("D4:1:", text)
+
+    def test_inner_voice_does_not_cut_the_sustained_melody(self):
+        # 旋律 B 长音还在响的时候,内声部在反拍起了一个低音:
+        # 不能把长音截断、再把内声部音插进来。
+        melody = note_track(
+            [
+                (0, 960, 71, 100),
+                (960, 480, 69, 100),
+                (0, 960, 67, 100),
+                (240, 240, 64, 100),
+                (720, 240, 62, 100),
+            ],
+            name="upper",
+        )
+        data = smf([conductor_track(), melody])
+        _, _, notes, _ = self.convert(data)
+        self.assertEqual([71, 69], [n.midi for n in notes])
+        self.assertEqual([2.0, 1.0], [n.beats for n in notes])
+
+    def test_repeated_note_stays_two_notes(self):
+        melody = note_track([(0, 480, 60, 100), (480, 480, 60, 100)], name="melody")
+        data = smf([conductor_track(), melody])
+        _, _, notes, _ = self.convert(data)
+        self.assertEqual([60, 60], [n.midi for n in notes])
+        self.assertEqual([1.0, 1.0], [n.beats for n in notes])
+
+    def test_six_eight_is_three_quarter_beats_per_bar(self):
+        melody = note_track([(0, 720, 60, 100), (720, 720, 62, 100)])
+        data = smf([conductor_track(beats_per_bar=6, denominator_power=3), melody])
+        text, _, _, _ = self.convert(data)
+        self.assertIn("# beats: 3", text)
 
     def test_warns_about_tempo_changes(self):
         melody = note_track([(0, 480, 60, 100), (480, 480, 62, 100)])

@@ -52,12 +52,12 @@ private const val SHARED_USER_DISTANCE_M = 1.75f
  * 面板挂在乐器正上方居中。位置是相对桌面中心的(米);朝向按"用户在 1.75 米外"算,
  * 居中的一块其实不用转,留着这个函数是为了以后挪位置时自动跟着转。
  *
- * 0.68 米不是随便挑的:共享窗口的内容区约 1500×1750dp,窗口的上下沿会把附件面板裁掉
- * (在窗口坐标系里,中心往上 0.70 米就是硬边界)。面板高 816dp(约 0.65 米),
- * 中心放在 0.68 米时上沿在窗口中心上方 0.64 米,离窗口上沿还有 6 厘米;
+ * 0.665 米不是随便挑的:共享窗口的内容区约 1500×1750dp,窗口的上下沿会把附件面板裁掉
+ * (在窗口坐标系里,中心往上 0.70 米就是硬边界)。面板高 884dp(约 0.71 米),
+ * 中心放在 0.665 米时上沿在窗口中心上方约 0.65 米,离窗口上沿还有约 4.5 厘米;
  * 再往上就会像原来 2 倍大小那样被窗口切掉标题。
  */
-private val HUD_POSITION = Vector3(0f, 0.68f, 0.06f)
+private val HUD_POSITION = Vector3(0f, 0.665f, 0.06f)
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
@@ -111,6 +111,10 @@ fun HomeVolume() {
     DisposableEffect(Unit) {
         ThereminSession.engine = engine
         ThereminSession.songs.value = SongAssets.load(context)
+        // 上次选的「虚拟环境」开关(剧院 / 真实房间),进 Stage 前先恢复
+        ThereminSession.virtualEnvironment.value = PlayPlacement.loadVirtualEnvironment()
+        // 上次选的音高控制方式(真实距离 / X 轴 / Y 轴)
+        ThereminSession.pitchControlMode.value = PlayPlacement.loadPitchControlMode()
         ThereminSession.refs = refs
         ThereminSession.handTrackingProvider = provider
         // 共享空间里条件不满足,start() 会返回 PENDING;进入 Full Space 后数据自动开始提供

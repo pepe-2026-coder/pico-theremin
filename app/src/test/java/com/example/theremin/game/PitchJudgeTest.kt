@@ -92,12 +92,39 @@ class PitchJudgeTest {
     }
 
     @Test
-    fun `lane layout puts high pitch on the left and low pitch on the right`() {
+    fun `in tune but with the volume plane below the note block is a volume miss`() {
+        val samples = PitchJudge.NoteSamples(requiredVolume = 0.6f)
+        repeat(20) { index -> samples.add(index / 120f, 60f, 0.25f) }
+        val result = samples.evaluate(60, GameDifficulty.NORMAL)
+        assertEquals(GameRating.MISS, result.rating)
+        assertEquals(MissReason.VOLUME, result.missReason)
+    }
+
+    @Test
+    fun `in tune with enough volume is perfect`() {
+        val samples = PitchJudge.NoteSamples(requiredVolume = 0.6f)
+        repeat(20) { index -> samples.add(index / 120f, 60f, 0.62f) }
+        val result = samples.evaluate(60, GameDifficulty.NORMAL)
+        assertEquals(GameRating.PERFECT, result.rating)
+        assertNull(result.missReason)
+    }
+
+    @Test
+    fun `a note with no hand at all is a no-hand miss`() {
+        val samples = PitchJudge.NoteSamples(requiredVolume = 0.6f)
+        repeat(20) { index -> samples.add(index / 120f, null, 0.9f) }
+        val result = samples.evaluate(60, GameDifficulty.NORMAL)
+        assertEquals(GameRating.MISS, result.rating)
+        assertEquals(MissReason.NO_HAND, result.missReason)
+    }
+
+    @Test
+    fun `lane layout puts low pitch on the left and high pitch on the right`() {
         val lane = LaneLayout(60, 64)
         assertEquals(LaneLayout.MIN_SPAN_SEMITONES, lane.spanSemitones)
-        assertEquals(0f, lane.positionOf(lane.topMidi), 1e-5f)
-        assertEquals(1f, lane.positionOf(lane.bottomMidi), 1e-5f)
-        assertTrue(lane.positionOf(62) > lane.positionOf(63))
+        assertEquals(0f, lane.positionOf(lane.bottomMidi), 1e-5f)
+        assertEquals(1f, lane.positionOf(lane.topMidi), 1e-5f)
+        assertTrue(lane.positionOf(63) > lane.positionOf(62))
     }
 
     @Test
@@ -105,11 +132,11 @@ class PitchJudgeTest {
         val lane = LaneLayout(60, 72)
         val middle = lane.positionOfFloat((lane.topMidi + lane.bottomMidi) / 2f)
         assertEquals(0.5f, middle, 1e-5f)
-        // 浮点音高:同一个半音里,音高越高越靠左(位置值越小)
-        assertTrue(lane.positionOfFloat(65.6f) < lane.positionOfFloat(65.4f))
+        // 浮点音高:同一个半音里,音高越高越靠右(位置值越大)
+        assertTrue(lane.positionOfFloat(65.6f) > lane.positionOfFloat(65.4f))
         // 超出音域被夹到两端
-        assertEquals(1f, lane.positionOfFloat(-10f), 1e-5f)
-        assertEquals(0f, lane.positionOfFloat(127f), 1e-5f)
+        assertEquals(0f, lane.positionOfFloat(-10f), 1e-5f)
+        assertEquals(1f, lane.positionOfFloat(127f), 1e-5f)
     }
 
     @Test

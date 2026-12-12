@@ -15,7 +15,7 @@ import kotlin.math.sqrt
  *
  * 这里只做"集总参数"近似:手到天线的耦合度随距离按 1/(d + s) 衰减。
  * s = [softeningM] 对应真实电路里串联在线性化线圈的"音场线性化":s = 0 时最接近最简单的电路,
- * 音高随距离变化非常不均匀(靠近天线时极敏感);s 越大越接近线性,越好弹。
+ * 音高随距离变化非常不均匀(靠近天线时极敏感);s 越大越接近线性,越好弹。默认 s = 0。
  *
  * 音域由两个电容决定:
  *  - 天线自身的基础电容([baseCapacitanceF]):手不在场时天线对周围环境的电容,决定**最低音** [lowBeatHz];
@@ -153,7 +153,8 @@ class ThereminCircuit(
         const val MIN_TOP_BEAT_HZ = 100.0
         const val MAX_BEAT_HZ = 4000.0
 
-        const val DEFAULT_SOFTENING_M = 0.07
+        /** 默认不做线性化(0):音高随距离的分布最接近真实电路,靠近天线时最敏感。 */
+        const val DEFAULT_SOFTENING_M = 0.0
         const val MAX_SOFTENING_M = 0.20
 
         const val PITCH_NEAR_M = 0.03

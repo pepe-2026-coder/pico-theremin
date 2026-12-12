@@ -181,7 +181,7 @@ class SongPerformanceTest {
 
     @Test
     fun `left hand height reproduces the volume envelope`() {
-        val softenings = listOf(0.0, ThereminCircuit.DEFAULT_SOFTENING_M, ThereminCircuit.MAX_SOFTENING_M)
+        val softenings = listOf(0.0, 0.07, ThereminCircuit.MAX_SOFTENING_M)
         for (softening in softenings) {
             val c = ThereminCircuit().apply { softeningM = softening }
             for (song in SongFixtures.songs) {

@@ -16,18 +16,13 @@ class GameSessionTest {
     private fun songOf(text: String = "# bpm: 120\nC4:1 D4:1 E4:1 F4:1 G4:1 A4:1 G4:1 E4:1"): Song =
         SongParser.parse(text, "game-test")
 
-    /** 测试用的跑道映射器:真实/简单演奏都用同一套演奏区域(和引擎默认一致)。 */
-    private fun mapperOf(session: GameSession, mode: GamePlayMode = GamePlayMode.SIMPLE): RunwayMapper {
-        val circuit = ThereminCircuit()
-        circuit.lowBeatHz = NoteNames.hzFromMidi(session.song.lowMidi + session.shift)
-        circuit.topBeatHz = NoteNames.hzFromMidi(session.song.highMidi + session.shift)
-        return RunwayMapper(
-            circuit = circuit,
-            playArea = PlayArea(rodX = 0.24f),
+    /** 测试用的跑道映射器:两种模式共用同一套按曲子音域铺开的横轴。 */
+    private fun mapperOf(session: GameSession, mode: GamePlayMode = GamePlayMode.SIMPLE): RunwayMapper =
+        RunwayMapper(
+            playArea = PlayArea(halfWidthM = 0.24f),
             lane = session.lane,
             mode = mode,
         )
-    }
 
     private fun prepare(
         song: Song = songOf(),
@@ -190,8 +185,7 @@ class GameSessionTest {
             session = null,
             now = 0f,
             mapper = RunwayMapper(
-                circuit = ThereminCircuit(),
-                playArea = PlayArea(rodX = 0.24f),
+                playArea = PlayArea(halfWidthM = 0.24f),
                 lane = LaneLayout(48, 84),
                 mode = GamePlayMode.REAL,
             ),
@@ -256,6 +250,31 @@ class GameSessionTest {
         }.summary!!
         assertEquals(0, summary.miss)
         assertEquals(summary.noteCount, summary.perfect + summary.good)
+    }
+
+    @Test
+    fun `good pitch with the volume plane too low misses every note`() {
+        val session = prepare()
+        var now = 0f
+        session.start(now)
+        while (session.phase != GameSession.Phase.FINISHED && now < MAX_GAME_SECONDS) {
+            // 音准是理想的,但左手音量面一直贴着跑道(没抬起来)
+            session.update(now, perfectFeed(session, now), volumeLevel = 0f)
+            now += STEP_SECONDS
+        }
+        val summary = session.summary
+        assertNotNull(summary)
+        assertEquals(8, summary!!.miss)
+        assertEquals(MissReason.VOLUME, session.missReasonOf(0))
+    }
+
+    @Test
+    fun `note blocks are as high as the song velocity requires`() {
+        val song = songOf("# bpm: 120\nC4:1:0.2 D4:1:0.9 C4:1 D4:1")
+        val session = prepare(song)
+        // 有力度标记的音块低,没写的音按统一满力度(parser 默认 1)
+        assertTrue(session.requiredVolumeOf(0)!! < session.requiredVolumeOf(1)!!)
+        assertEquals(GameDynamics.requiredVolume(1f), session.requiredVolumeOf(2)!!, 1e-6f)
     }
 
     private companion object {

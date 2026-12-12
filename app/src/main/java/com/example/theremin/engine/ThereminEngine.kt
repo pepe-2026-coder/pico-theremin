@@ -58,10 +58,10 @@ class ThereminEngine(context: Context) {
     var pitchOverrideHz: Double? = null
 
     /**
-     * 游戏"简单演奏"的音量覆盖(0..1):非 null 时不用左手在音量环上方也能出声。
-     * 真实演奏 / 自由演奏时保持 null。
+     * 游戏"简单演奏"的手部区域门限(0..1):手不在琴正前方那块区域里时由 GameSystem 写 0,
+     * 把发声门限关掉(音高覆盖值还留着,但不出声)。非 null 时乘在 [HeterodyneSynth.rangeGate] 上。
      */
-    var volumeOverrideGain: Double? = null
+    var pitchGateOverride: Double? = null
 
     /**
      * 乐器当前的宽度倍数(1 = 原始宽度,见 [ThereminLayout.MIN_STRETCH])。
@@ -69,12 +69,29 @@ class ThereminEngine(context: Context) {
      */
     var stretch: Float = ThereminLayout.MIN_STRETCH
 
-    /** 音高天线上离右手最近的点。 */
+    /**
+     * 音高控制方式(真实距离 / 桌面 X 轴 / 桌面 Y 轴),由每帧逻辑从会话状态同步。
+     * 只改"量哪一段距离",手部控制点和天线的几何完全不变(见 [PitchControl])。
+     */
+    var pitchControlMode: PitchControlMode = PitchControlMode.DEFAULT
+
+    /** 音高天线上离右手最近的点,也就是测距线的起点。 */
     var pitchContact: Vec3 = ThereminLayout.pitchRodTopAt(ThereminLayout.MIN_STRETCH)
         private set
 
-    /** 右手上离音高天线最近的点。 */
+    /** 右手上离音高天线最近的点(手部控制点)。 */
     var pitchHandPoint: Vec3? = null
+        private set
+
+    /**
+     * 参与音高的那一段测距线的终点:手部控制点在测量轴上的投影。
+     * 真实距离时它就是 [pitchHandPoint];轴模式下它和 [pitchHandPoint] 之间还有一条不参与音高的垂线。
+     */
+    var pitchFootPoint: Vec3? = null
+        private set
+
+    /** 这次测距是不是轴模式(画不画那条不参与音高的垂线)。 */
+    var pitchHasPerpendicular: Boolean = false
         private set
 
     /** 音量环上离左手最近的点(画测距连线用)。 */
@@ -93,19 +110,26 @@ class ThereminEngine(context: Context) {
         rightHand = right
         leftHand = left
 
-        // 加宽之后天线在更外面:测距用加宽后的真实位置,所以"距离 → 声音"不变,手可以站得更开
+        // 加宽之后天线在更外面:测距用加宽后的真实位置,所以"距离 → 声音"不变,手可以站得更开。
+        // 量哪一段距离由 [pitchControlMode] 决定(真实距离 / 只算桌面 X 轴 / 只算桌面 Y 轴)。
         val stretch = ThereminLayout.clampStretch(this.stretch)
-        val pitch = right?.closestToSegment(
+        val measurement = PitchControl.measure(
+            pitchControlMode,
+            right,
             ThereminLayout.pitchRodBaseAt(stretch),
             ThereminLayout.pitchRodTopAt(stretch),
         )
-        if (pitch != null) {
-            pitchContact = pitch.first
-            pitchHandPoint = pitch.second
-            pitchDistanceM = AntennaGeometry.distance(pitch.first, pitch.second)
+        if (measurement != null) {
+            pitchContact = measurement.contact
+            pitchHandPoint = measurement.handPoint
+            pitchFootPoint = measurement.foot
+            pitchDistanceM = measurement.distanceM
+            pitchHasPerpendicular = measurement.perpendicular
         } else {
             pitchHandPoint = null
+            pitchFootPoint = null
             pitchDistanceM = Float.POSITIVE_INFINITY
+            pitchHasPerpendicular = false
         }
 
         val loopCenter = ThereminLayout.volumeLoopCenterAt(stretch)
@@ -131,30 +155,27 @@ class ThereminEngine(context: Context) {
             volumeDistanceM = Float.POSITIVE_INFINITY
         }
 
-        // 简单演奏:音高/音量直接听覆盖值,不再看手到天线的距离和左手位置
+        // 简单演奏:音高直接听覆盖值;音量仍然由左手在环上方的高度决定(游戏里音量也是演奏的一部分)
         val overrideHz = pitchOverrideHz
         val soundingDistance = if (overrideHz != null) {
             circuit.distanceForBeatHz(overrideHz)
         } else {
             pitchDistanceM.toDouble()
         }
-        val volumeOverride = volumeOverrideGain
         synth.targetPitchDistanceM = soundingDistance
-        synth.targetVolumeDistanceM = if (volumeOverride != null) circuit.volumeFarM else volumeDistanceM.toDouble()
+        synth.targetVolumeDistanceM = volumeDistanceM.toDouble()
         // 手不在环上方时把门限拉到 0:音高还在跟手,但没有声音
-        synth.volumeGate = when {
-            volumeOverride != null -> volumeOverride
-            volumeActive -> 1.0
-            else -> 0.0
-        }
+        synth.volumeGate = if (volumeActive) 1.0 else 0.0
         // 手不在场,或离音高天线超过感应范围:渐变到静音,不会一直响最低音
         val far = circuit.pitchFarM
-        synth.rangeGate = when {
+        val baseGate = when {
             right == null -> 0.0
             soundingDistance <= far -> 1.0
             soundingDistance >= far + RANGE_MARGIN_M -> 0.0
             else -> 1.0 - (soundingDistance - far) / RANGE_MARGIN_M
         }
+        // 游戏简单演奏:手不在琴正前方那块区域里时也静音(音高覆盖值会留着,免得手一抖就换音)
+        synth.rangeGate = baseGate * (pitchGateOverride?.coerceIn(0.0, 1.0) ?: 1.0)
     }
 
     /** 开启或停止发声。停止时音频线程会退出并释放 AudioTrack。 */

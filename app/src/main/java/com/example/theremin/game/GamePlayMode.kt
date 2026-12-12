@@ -13,8 +13,8 @@ enum class GamePlayMode(
     val label: String,
     val summary: String,
 ) {
-    REAL("真实演奏", "音高按手到天线的距离,和自由演奏一样"),
-    SIMPLE("简单演奏", "右手在跑道哪一格就是哪个音"),
+    REAL("真实演奏", "音高按手到天线的距离,和自由演奏一样;左手抬音量面碰音符块"),
+    SIMPLE("简单演奏", "右手横移到跑道哪一格就是哪个音;左手抬音量面碰音符块"),
     ;
 
     companion object {

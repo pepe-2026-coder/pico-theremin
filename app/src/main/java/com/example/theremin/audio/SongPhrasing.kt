@@ -47,12 +47,14 @@ object SongPhrasing {
 
     /**
      * 第 [index] 个音开始时左手的音量(0..1):上一个音在这里收下去。
-     * 和上一个音同音高时收得深([REPEATED_DIP]),否则收得浅([SLUR_DIP])。
+     * 和上一个音同音高时收得深([REPEATED_DIP]),否则收得浅([SLUR_DIP]);
+     * 再乘上本音的力度,弱的音连音头也轻,不会出现"pp 的音从 0.3 涨到 0.4"这种跳变。
      */
     fun onsetLevel(song: Song, index: Int): Float {
         val i = index.mod(song.notes.size)
         val previous = song.notes[(i - 1).mod(song.notes.size)].midi
-        return if (song.notes[i].midi == previous) REPEATED_DIP else SLUR_DIP
+        val dip = if (song.notes[i].midi == previous) REPEATED_DIP else SLUR_DIP
+        return dip * song.notes[i].velocity
     }
 
     /** 第 [index] 个音音头的峰值音量(0..1):旋律里越高的音越响,再乘上这个音的力度。 */
