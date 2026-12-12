@@ -3,6 +3,7 @@
 
 app:
   # Required, max 50 characters
+  id: "7717762328368037888"
   name: "特雷门琴"
   # Required, max 80 characters
   slogan: "裸手凭空弹一台特雷门琴:右手调音高,左手抬音量,还能跟着 3D 音符跑道弹。"
