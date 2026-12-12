@@ -492,25 +492,31 @@ class ThereminSystem : System() {
     }
 
     private fun updateVisuals(refs: ThereminSceneRefs, engine: ThereminEngine, showHands: Boolean) {
-        val pitchPoint = if (showHands) engine.pitchHandPoint else null
+        // 手离琴太远时标记和测距线一起收起来,不要留一根横穿房间的线
+        val pitchPoint = if (showHands) engine.pitchHandPoint?.takeIf { inHandRange(it) } else null
         // 参与音高的那一段测距线的终点:真实距离时就是手的最近点,轴模式时是它在测量轴上的投影
-        val pitchFoot = if (showHands) engine.pitchFootPoint else null
+        val pitchFoot = if (pitchPoint != null) engine.pitchFootPoint else null
         // 左手不在音量环上方时标记照样显示(看得出偏到哪了),但测距连线收起来
-        val volumePoint = if (showHands) engine.volumeHandPoint else null
-        val volumeLineEnd = if (showHands && engine.volumeActive) engine.volumeHandPoint else null
+        val volumePoint = if (showHands) engine.volumeHandPoint?.takeIf { inHandRange(it) } else null
+        val volumeLineEnd = if (showHands && engine.volumeActive) {
+            engine.volumeHandPoint?.takeIf { inHandRange(it) }
+        } else {
+            null
+        }
         refs.rightMarkerAt = placeMarker(refs.rightMarker, pitchPoint, refs.rightMarkerAt)
         refs.leftMarkerAt = placeMarker(refs.leftMarker, volumePoint, refs.leftMarkerAt)
         refs.pitchLineKey = placeSegment(
             refs.pitchLine,
-            if (showHands) engine.pitchContact else null,
-            pitchFoot,
+            if (pitchPoint != null) engine.pitchContact else null,
+            if (pitchPoint != null) pitchFoot else null,
             refs.pitchLineKey,
         )
         // 轴模式:再画一条从测量轴垂到手的线。它不参与音高计算,颜色和粗细都比主测距线弱。
+        val auxVisible = pitchPoint != null && engine.pitchHasPerpendicular
         refs.pitchAuxLineKey = placeSegment(
             refs.pitchAuxLine,
-            if (showHands && engine.pitchHasPerpendicular) pitchFoot else null,
-            if (showHands && engine.pitchHasPerpendicular) pitchPoint else null,
+            if (auxVisible) pitchFoot else null,
+            if (auxVisible) pitchPoint else null,
             refs.pitchAuxLineKey,
             radius = ThereminLayout.LINE_RADIUS * AUX_LINE_RADIUS_SCALE,
         )
@@ -522,6 +528,10 @@ class ThereminSystem : System() {
         )
         updatePitchRuler(refs, engine, showHands)
     }
+
+    /** 手(或手上的某个点)是否在"看得见"的范围内:离开琴太远就不画标记、测距线和标尺。 */
+    private fun inHandRange(point: Vec3): Boolean =
+        AntennaGeometry.distance(point, ThereminLayout.cabinetCenter) < ThereminLayout.HAND_VISIBLE_RANGE_M
 
     /**
      * 音高标尺:把当前音域里每个标准音的位置画成刻度,贴在"参与音高的测距线"上。
@@ -535,8 +545,7 @@ class ThereminSystem : System() {
         val ruler = refs.ruler
         val hand = if (showHands) engine.pitchHandPoint else null
         val foot = if (showHands) engine.pitchFootPoint else null
-        val inRange = hand != null && foot != null &&
-            AntennaGeometry.distance(hand, ThereminLayout.cabinetCenter) < ThereminLayout.HAND_VISIBLE_RANGE_M
+        val inRange = hand != null && foot != null && inHandRange(hand)
         // 简单演奏时音高已经不看距离了,标尺会误导,整排收起
         val simplePlay = ThereminSession.gameMode.value &&
             ThereminSession.gamePlayMode.value == GamePlayMode.SIMPLE
@@ -592,8 +601,7 @@ class ThereminSystem : System() {
     /** 把手标记放到"手上离天线最近的点";手不在场或离得太远时隐藏。返回新的缓存位置。 */
     private fun placeMarker(marker: Entity?, hand: Vec3?, last: Vec3?): Vec3? {
         if (marker == null) return null
-        val visible = hand != null &&
-            AntennaGeometry.distance(hand, ThereminLayout.cabinetCenter) < ThereminLayout.HAND_VISIBLE_RANGE_M
+        val visible = hand != null && inHandRange(hand)
         if (!visible) {
             if (marker.enabled) marker.enabled = false
             return null
