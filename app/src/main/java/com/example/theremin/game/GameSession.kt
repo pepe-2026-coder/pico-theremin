@@ -39,6 +39,18 @@ class GameSession private constructor(
         val rank: String,
     )
 
+    /**
+     * 最近判完的一个音。演奏页用它在面板上直接显示"上一音 完美 +120",
+     * 不用回头看 3D 跑道上的飘字才知道刚才那个音怎么样。
+     */
+    data class Judgement(
+        val index: Int,
+        val rating: GameRating,
+        val missReason: MissReason?,
+        /** 这个音实际加的分(含连击加成);失误是 0。 */
+        val scoreGain: Int,
+    )
+
     /** 音高带上要画的一个音。 */
     data class LaneNote(
         val index: Int,
@@ -79,6 +91,10 @@ class GameSession private constructor(
     var summary: Summary? = null
         private set
 
+    /** 最近判完的一个音;开局前和重来后是 null。 */
+    var lastJudgement: Judgement? = null
+        private set
+
     /** 每个音的目标音高(谱面 + 移调)。 */
     private val targets = IntArray(song.notes.size) { song.notes[it].midi + shift }
 
@@ -105,6 +121,9 @@ class GameSession private constructor(
     /** 每个音实际加了多少分(含连击加成),用来做飘字里的分数数字。 */
     private val noteScoreGains = IntArray(song.notes.size)
     private val trace = PitchJudge.PitchTrace()
+
+    /** 曲子一共有多少个音。 */
+    val noteCount: Int get() = song.notes.size
 
     /** 已经结算了多少个音(判定按顺序推进,所以已结算的就是前 [judgedCount] 个)。 */
     var judgedCount: Int = 0
@@ -277,6 +296,7 @@ class GameSession private constructor(
         totalValidFrames = 0
         currentCents = null
         summary = null
+        lastJudgement = null
         countdownRemaining = 0f
         started = false
         phase = Phase.READY
@@ -340,6 +360,7 @@ class GameSession private constructor(
 
             GameRating.MISS -> combo = 0
         }
+        lastJudgement = Judgement(index, rating, missReason, noteScoreGains[index])
     }
 
     private fun finish() {

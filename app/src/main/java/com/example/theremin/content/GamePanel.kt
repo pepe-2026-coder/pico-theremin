@@ -56,6 +56,7 @@ import com.example.theremin.game.GameDifficulty
 import com.example.theremin.game.GameDynamics
 import com.example.theremin.game.GameHud
 import com.example.theremin.game.GamePlayMode
+import com.example.theremin.game.GameRating
 import com.example.theremin.game.GameSession
 import com.pico.spatial.ui.design.Button
 import com.pico.spatial.ui.design.ButtonDefaults
@@ -769,6 +770,43 @@ private fun ColumnScope.PlayingPage(
         Spacer(Modifier.weight(1f))
         Text(
             text = String.format(Locale.US, "%.0f%%", hud.progress * 100f),
+            style = PicoTheme.typography.labelSmall.copy(letterSpacing = 0.4.sp),
+            color = ConsoleColor.muted,
+            maxLines = 1,
+        )
+    }
+
+    // 上一音的判定 + 还剩几个音:以前要回头看 3D 跑道上的飘字才知道刚才那个音怎么样,
+    // 现在面板上直接写出来;剩余音数让玩家心里有数,不至于最后一音突然结束。
+    Spacer(Modifier.height(8.dp))
+    val judgement = hud.lastJudgement
+    val ratingText = when (judgement?.rating) {
+        GameRating.PERFECT -> "完美 +${judgement.scoreGain}"
+        GameRating.GOOD -> "良好 +${judgement.scoreGain}"
+        GameRating.MISS -> "失误"
+        null -> "—"
+    }
+    val ratingColor = when (judgement?.rating) {
+        GameRating.PERFECT -> ConsoleColor.lamp
+        GameRating.GOOD -> ConsoleColor.brassBright
+        GameRating.MISS -> ConsoleColor.danger
+        null -> ConsoleColor.muted
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 18.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Eyebrow("上一音", color = ConsoleColor.muted)
+        Spacer(Modifier.width(10.dp))
+        Text(
+            text = ratingText,
+            style = PicoTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = ratingColor,
+            maxLines = 1,
+        )
+        Spacer(Modifier.weight(1f))
+        Text(
+            text = "剩余 ${(hud.noteCount - hud.judgedCount).coerceAtLeast(0)} 音",
             style = PicoTheme.typography.labelSmall.copy(letterSpacing = 0.4.sp),
             color = ConsoleColor.muted,
             maxLines = 1,

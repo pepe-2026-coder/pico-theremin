@@ -530,6 +530,13 @@ MIDI(`tools/songs/midi/songbie.mid`)后再走同一个转换工具;`SongAccuracy
   `OpenStageResult.Allowed` 时复位;以前从点击到 Stage 真正打开之间 0.4~0.6 秒里界面没有任何变化,
   用户会以为没点中而反复点。
 
+这一轮再补游戏演奏页的即时反馈:
+- `GameSession` 新增 `Judgement` / `lastJudgement`(最近判完的音:评级、失误原因、实际加分),
+  `GameHud` 带出 `lastJudgement` / `noteCount` / `judgedCount`;演奏页在进度条下多一行
+  "上一音 完美 +120 · 剩余 42 音" —— 以前弹错时只能回头看 3D 跑道上的飘字,面板分数又不解释。
+  `GameSessionTest` 补 2 个用例(理想演奏的最后一音是完美且加分、全程无手时最后一音是失误)。
+- 模拟器截图(`artifacts/ui-polish/28-game-playing.png`)确认演奏页这一行在 420×540dp 面板里排得下。
+
 未验证:音频延迟和音质的主观感受、帧率;桌面默认 0.55 米和"记住上次摆放"只验证到编译和单元测试,真机上还没试。
 POWER 开关这一轮:捏合判定和咔哒声有 15 个 JVM 用例,模拟器上确认了场景能建起来(165 个零件、不崩、日志里 `power=true`);
 但"捏一下能不能真的拨动"必须真机裸手试,拨杆/指示灯的实际观感和咔哒声的量感也还没调过。

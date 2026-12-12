@@ -277,6 +277,29 @@ class GameSessionTest {
         assertEquals(GameDynamics.requiredVolume(1f), session.requiredVolumeOf(2)!!, 1e-6f)
     }
 
+    @Test
+    fun `last judgement follows the newest note`() {
+        val session = run(prepare(), ::perfectFeed)
+        val last = session.lastJudgement
+        assertNotNull(last)
+        // 理想演奏的最后一个音也是完美,并且真的加了分;全曲判完剩余 0
+        assertEquals(GameRating.PERFECT, last!!.rating)
+        assertEquals(session.noteCount - 1, last.index)
+        assertTrue(last.scoreGain > 0)
+        assertEquals(session.noteCount, session.judgedCount)
+        assertNull(last.missReason)
+    }
+
+    @Test
+    fun `all missed notes end on a miss judgement`() {
+        val session = run(prepare()) { _, _ -> null }
+        val last = session.lastJudgement
+        assertNotNull(last)
+        assertEquals(GameRating.MISS, last!!.rating)
+        assertEquals(0, last.scoreGain)
+        assertEquals(MissReason.NO_HAND, last.missReason)
+    }
+
     private companion object {
         const val STEP_SECONDS = 1f / 120f
         const val MAX_GAME_SECONDS = 60f

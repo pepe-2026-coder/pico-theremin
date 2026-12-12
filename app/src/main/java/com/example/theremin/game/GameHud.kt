@@ -31,6 +31,11 @@ data class GameHud(
     val hint: String = "",
     /** 手部追踪是否正常;false 时面板底部的指示灯变红,演奏页会给出追踪故障提示。 */
     val trackingOk: Boolean = true,
+    /** 最近判完的一个音(演奏页显示"上一音 完美 +120");开局前是 null。 */
+    val lastJudgement: GameSession.Judgement? = null,
+    /** 曲子一共多少个音,和已经判了多少个 —— 演奏页显示"剩余 N 音"。 */
+    val noteCount: Int = 0,
+    val judgedCount: Int = 0,
     /** 当前左手音量面的高度 0..1。 */
     val volumeLevel: Float = 0f,
     /** 当前目标音要求抬到的音量高度 0..1;都没有目标音时是 null。 */
@@ -65,6 +70,9 @@ data class GameHud(
                     hint = hint,
                     volumeLevel = volumeLevel,
                     trackingOk = trackingOk,
+                    lastJudgement = null,
+                    noteCount = 0,
+                    judgedCount = 0,
                     targetVolume = null,
                 )
             }
@@ -87,6 +95,9 @@ data class GameHud(
                 hint = hint,
                 volumeLevel = volumeLevel,
                 trackingOk = trackingOk,
+                lastJudgement = session.lastJudgement,
+                noteCount = session.noteCount,
+                judgedCount = session.judgedCount,
                 targetVolume = if (active >= 0) session.requiredVolumeOf(active) else null,
             )
         }
