@@ -66,19 +66,20 @@ internal const val HUD_UI_SCALE = 1.7f
 /**
  * 演奏时的紧凑面板:只留读数和"结束演奏",不挡视野。
  * 比原来宽 70dp:四个 56dp 高的音色按钮一行约 472dp(Max 尺寸最窄 104dp 一个),两侧各留 20dp,再留一点余量;
- * 高 60dp:设置页里加了「音高控制」三选一这一行(原来的「音高标尺」「虚拟环境」两个开关照旧)。
+ * 高 40dp(460 → 500):设置页里加了「音高控制」三选一和「吸附到标准音」开关,
+ * 其余间距和调音滑块各压了一点;演奏页多出来的高度由中间的弹性空白吸收。
  */
 private const val PLAY_HUD_WIDTH_DP = 400
-private const val PLAY_HUD_HEIGHT_DP = 460
+private const val PLAY_HUD_HEIGHT_DP = 500
 
 /**
  * 演奏模式两块面板:同一距离、上沿对齐。
  * 示波器占正前方视野中线(见 [SCOPE_POSITION]),演奏面板让到左前方,不和它抢中间。
- * 演奏面板高 460dp(0.368 米),示波器高 640dp(0.512 米),所以演奏面板的中心要比示波器低 0.072 米,
- * 两块的上沿才对得齐(示波器中心 0.62 + 0.256 = 演奏面板中心 0.692 + 0.184)。
+ * 演奏面板高 500dp(0.400 米),示波器高 640dp(0.512 米),所以演奏面板的中心要比示波器低 0.076 米,
+ * 两块的上沿才对得齐(示波器中心 0.62 + 0.256 = 演奏面板中心 0.676 + 0.200)。
  * 横向让位:示波器半宽 0.328 米,演奏面板半宽 0.16 米,中心放 -0.55 米时两者之间还留约 0.07 米空隙。
  */
-private val PLAY_HUD_POSITION = Vector3(-0.55f, 0.692f, -0.60f)
+private val PLAY_HUD_POSITION = Vector3(-0.55f, 0.676f, -0.60f)
 
 /**
  * 正前方的示波器:音高轨迹 + 波形 + 音量柱。
@@ -139,6 +140,7 @@ fun PlayStage() {
             ThereminSession.playRefs?.let { PlayPlacement.saveStretch(it.stretch) }
             PlayPlacement.saveVirtualEnvironment(ThereminSession.virtualEnvironment.value)
             PlayPlacement.savePitchControlMode(ThereminSession.pitchControlMode.value)
+            PlayPlacement.savePitchSnap(ThereminSession.pitchSnap.value)
             ThereminSession.playRefs?.root?.destroy()
             ThereminSession.playRefs = null
             // 离开 Stage:游戏模式、快照和标记一起清掉,下次进控制台重新选
@@ -168,6 +170,8 @@ fun PlayStage() {
                             onExit = { ThereminSession.stopRequested.value = true },
                             onDifficulty = { ThereminSession.gameCommand = GameCommand.SetDifficulty(it) },
                             onPlayMode = { ThereminSession.gamePlayMode.value = it },
+                            // 曲目和自由演奏共用同一个选择:GameSystem 下一帧就按新曲子重建这一局
+                            onSongSelected = { ThereminSession.songId.value = it },
                             onAdjustStart = { ThereminSession.gameAdjusting.value = true },
                             onAdjustDone = { ThereminSession.gameAdjusting.value = false },
                         )

@@ -385,7 +385,9 @@ internal fun MetricTile(
             .clip(shape)
             .background(Brush.verticalGradient(listOf(ConsoleColor.surfaceRaised, ConsoleColor.surface)))
             .border(1.dp, Color.White.copy(alpha = 0.05f), shape)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            // 竖直内边距压到 6dp:读数格 48dp 高时两行字(12sp 标签 + 14sp 数值)刚好居中放下,
+            // 共享设置页加「吸附」开关后就是把这两行读数各压了 4dp 腾出来的位置。
+            .padding(horizontal = 14.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.Center,
     ) {
         Text(

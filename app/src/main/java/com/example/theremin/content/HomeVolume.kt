@@ -115,6 +115,8 @@ fun HomeVolume() {
         ThereminSession.virtualEnvironment.value = PlayPlacement.loadVirtualEnvironment()
         // 上次选的音高控制方式(真实距离 / X 轴 / Y 轴)
         ThereminSession.pitchControlMode.value = PlayPlacement.loadPitchControlMode()
+        // 上次选的音高吸附开关(吸附到标准音高)
+        ThereminSession.pitchSnap.value = PlayPlacement.loadPitchSnap()
         ThereminSession.refs = refs
         ThereminSession.handTrackingProvider = provider
         // 共享空间里条件不满足,start() 会返回 PENDING;进入 Full Space 后数据自动开始提供

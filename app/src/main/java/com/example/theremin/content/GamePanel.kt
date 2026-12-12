@@ -7,6 +7,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +23,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -38,12 +42,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.theremin.audio.NoteNames
+import com.example.theremin.audio.SongLibrary
 import com.example.theremin.game.GameDifficulty
 import com.example.theremin.game.GameDynamics
 import com.example.theremin.game.GameHud
@@ -66,11 +72,18 @@ private val GAME_PRIMARY_HEIGHT = 64.dp
 private val GAME_SECONDARY_HEIGHT = 48.dp
 private val DIFFICULTY_HEIGHT = 44.dp
 
+/** 准备页曲目卡的高度(两行:曲名 + 作曲家/速度)。 */
+private val SONG_SELECT_HEIGHT = 58.dp
+
+/** 曲目选择页每一行的高度和行间距。 */
+private val SONG_ROW_HEIGHT = 46.dp
+private val SONG_ROW_SPACING = 5.dp
+
 /**
- * 游戏面板:准备 / 倒计时 / 演奏 / 结算四页,和演奏面板同一块位置、同一套控制台视觉。
+ * 游戏面板:准备 / 曲目选择 / 倒计时 / 演奏 / 结算五页,和演奏面板同一块位置、同一套控制台视觉。
  *
  * 面板只读 [GameHud] 快照,动作全部走回调 —— 状态机在 [GameSession] 里,
- * 面板不自己算游戏进度。
+ * 面板不自己算游戏进度。曲目选择页是准备页的子页:只在准备页能进,开局或进调整模式时自动收起。
  */
 @Composable
 fun GamePanel(
@@ -82,9 +95,17 @@ fun GamePanel(
     onExit: () -> Unit,
     onDifficulty: (GameDifficulty) -> Unit,
     onPlayMode: (GamePlayMode) -> Unit,
+    onSongSelected: (String) -> Unit,
     onAdjustStart: () -> Unit,
     onAdjustDone: () -> Unit,
 ) {
+    // 准备页里点曲目卡进入的"曲目选择页"。它只是面板内部的一页,不动游戏状态机;
+    // 选了曲子写回 ThereminSession.songId,GameSystem 下一帧就按新曲子重建这一局。
+    var pickingSong by remember { mutableStateOf(false) }
+    // 开局 / 结算 / 进调整模式时一律收起,免得回来时停在选择页上
+    LaunchedEffect(hud.phase, adjusting) {
+        if (hud.phase != GameSession.Phase.READY || adjusting) pickingSong = false
+    }
     InstrumentTheme {
         ConsolePanel(horizontal = 20.dp, top = 18.dp, bottom = 18.dp) {
             if (adjusting) {
@@ -102,15 +123,26 @@ fun GamePanel(
                 }
             } else {
                 when (hud.phase) {
-                    GameSession.Phase.READY -> ReadyPage(
-                        hud,
-                        playMode,
-                        onStart,
-                        onExit,
-                        onDifficulty,
-                        onPlayMode,
-                        onAdjustStart,
-                    )
+                    GameSession.Phase.READY -> if (pickingSong) {
+                        SongPickerPage(
+                            onBack = { pickingSong = false },
+                            onPick = { id ->
+                                onSongSelected(id)
+                                pickingSong = false
+                            },
+                        )
+                    } else {
+                        ReadyPage(
+                            hud,
+                            playMode,
+                            onStart,
+                            onExit,
+                            onDifficulty,
+                            onPlayMode,
+                            onOpenSongs = { pickingSong = true },
+                            onAdjustStart,
+                        )
+                    }
                     GameSession.Phase.COUNTDOWN -> CountdownPage(hud, onExit)
                     GameSession.Phase.PLAYING -> PlayingPage(hud, playMode, onRestart, onExit)
                     GameSession.Phase.FINISHED -> SummaryPage(hud, playMode, onRestart, onExit)
@@ -155,6 +187,7 @@ private fun ColumnScope.ReadyPage(
     onExit: () -> Unit,
     onDifficulty: (GameDifficulty) -> Unit,
     onPlayMode: (GamePlayMode) -> Unit,
+    onOpenSongs: () -> Unit,
     onAdjustStart: () -> Unit,
 ) {
     ConsoleHeader(
@@ -164,7 +197,8 @@ private fun ColumnScope.ReadyPage(
     )
 
     Spacer(Modifier.height(10.dp))
-    MetricTile("曲目", hud.songTitle, Modifier.fillMaxWidth().height(52.dp))
+    // 曲目卡:点一下跳到曲目选择页(不是下拉菜单),选完回这一页
+    SongSelectCard(hud, onClick = onOpenSongs)
 
     Spacer(Modifier.height(10.dp))
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -253,6 +287,259 @@ private fun ColumnScope.ReadyPage(
     }
     Spacer(Modifier.height(8.dp))
     FootHint(hud.hint.ifBlank { "开始后设置会锁定 · 想改先点「调整模式」" })
+}
+
+/**
+ * 准备页的曲目卡:曲名 + 作曲家/速度 + 曲库序号,点一下跳到曲目选择页。
+ *
+ * 和共享控制台的曲目卡长得一样,但这里是**整页跳转**而不是下拉菜单 —— 演奏时手在头显里点,
+ * 一页大按钮比一层浮层好点,也看得更清楚哪首放不下当前音域。
+ */
+@Composable
+private fun SongSelectCard(hud: GameHud, onClick: () -> Unit) {
+    val songs = ThereminSession.songs.value
+    val current = SongLibrary.select(songs, ThereminSession.songId.value)
+    val index = songs.indexOfFirst { it.id == current?.id }
+    // 放不下当前音域时直接写在这张卡上,免得选完回准备页才发现开始按钮是灰的
+    val subtitle = when {
+        current == null -> "把 .song 放进 assets/songs"
+        !hud.playable -> "音域不足 · 去控制台设置页放宽音域"
+        else -> String.format(Locale.US, "%s · %.0f BPM", current.composer ?: "本地曲库", current.bpm)
+    }
+    ClickableSurface(
+        onClick = onClick,
+        enabled = songs.isNotEmpty(),
+        modifier = Modifier.fillMaxWidth().height(SONG_SELECT_HEIGHT),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(30.dp)
+                    .clip(CircleShape)
+                    .background(ConsoleColor.brass.copy(alpha = 0.12f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Glyph(GlyphKind.Note, Modifier.size(15.dp), color = ConsoleColor.brassBright)
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+                Text(
+                    text = current?.title ?: "曲库为空",
+                    style = PicoTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = ConsoleColor.ivory,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    style = consoleCaptionStyle(),
+                    color = if (current != null && !hud.playable) ConsoleColor.danger else ConsoleColor.muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Text(
+                text = if (index >= 0) "${index + 1} / ${songs.size}" else "—",
+                style = PicoTheme.typography.labelSmall.copy(letterSpacing = 0.6.sp),
+                color = ConsoleColor.muted,
+                maxLines = 1,
+            )
+            if (songs.isNotEmpty()) {
+                Spacer(Modifier.width(8.dp))
+                Glyph(GlyphKind.ChevronRight, Modifier.size(12.dp), color = ConsoleColor.brass)
+            }
+        }
+    }
+}
+
+/**
+ * 曲目选择页:一页列出整个曲库,点一首换曲目并回准备页。
+ *
+ * 放不下的曲子也能选(选中后准备页会提示去放宽音域),但每首右边标出「音域不足」;
+ * 选中的那首是实心黄铜,和准备页的难度/演奏模式按钮同一套语言。
+ * 列表用 weight + verticalScroll:眼下 8 首正好排满,曲库再长也不会把底部提示挤掉。
+ */
+@Composable
+private fun ColumnScope.SongPickerPage(
+    onBack: () -> Unit,
+    onPick: (String) -> Unit,
+) {
+    val songs = ThereminSession.songs.value
+    val currentId = SongLibrary.select(songs, ThereminSession.songId.value)?.id
+    val lowMidi = ThereminSession.lowMidi.value
+    val highMidi = ThereminSession.highMidi.value
+
+    Row(
+        modifier = Modifier.fillMaxWidth().height(56.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ClickableSurface(
+            onClick = onBack,
+            modifier = Modifier.width(96.dp).height(56.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Glyph(GlyphKind.ChevronLeft, Modifier.size(13.dp), color = ConsoleColor.brass)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "返回",
+                    style = PicoTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = ConsoleColor.ivory,
+                    maxLines = 1,
+                )
+            }
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+            Eyebrow("SONG SELECT")
+            Spacer(Modifier.height(3.dp))
+            Text("选择曲目", style = consoleTitleStyle(), color = ConsoleColor.ivory, maxLines = 1)
+        }
+        // 当前音域放右上角:它决定每首曲子能不能弹,面板里没别处能看到
+        StatusPill(
+            label = "${NoteNames.nameOf(lowMidi)} – ${NoteNames.nameOf(highMidi)}",
+            live = false,
+        )
+    }
+
+    Spacer(Modifier.height(8.dp))
+
+    if (songs.isEmpty()) {
+        Column(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                text = "曲库为空",
+                style = consoleSectionStyle(),
+                color = ConsoleColor.ivory,
+                maxLines = 1,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "把 .song 文件放进 assets/songs",
+                style = consoleCaptionStyle(),
+                color = ConsoleColor.muted,
+                maxLines = 1,
+            )
+        }
+    } else {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(SONG_ROW_SPACING),
+        ) {
+            songs.forEachIndexed { index, song ->
+                SongPickRow(
+                    index = index,
+                    title = song.title,
+                    subtitle = String.format(
+                        Locale.US,
+                        "%s · %.0f BPM · %d 个音",
+                        song.composer ?: "本地曲库",
+                        song.bpm,
+                        song.notes.size,
+                    ),
+                    selected = song.id == currentId,
+                    playable = song.transposition(lowMidi, highMidi) != null,
+                    onClick = { onPick(song.id) },
+                )
+            }
+        }
+    }
+
+    Spacer(Modifier.height(6.dp))
+    FootHint("点一首换曲目 · 音域在控制台设置页调整")
+}
+
+/** 曲目选择页的一行:序号 + 曲名/作曲家 + 状态(已选 / 音域不足)。 */
+@Composable
+private fun SongPickRow(
+    index: Int,
+    title: String,
+    subtitle: String,
+    selected: Boolean,
+    playable: Boolean,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(CONSOLE_TILE_RADIUS)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(SONG_ROW_HEIGHT)
+            .clip(shape)
+            .background(
+                if (selected) {
+                    Brush.verticalGradient(listOf(ConsoleColor.brassBright, ConsoleColor.brass))
+                } else {
+                    Brush.verticalGradient(listOf(ConsoleColor.surfaceRaised, ConsoleColor.surface))
+                },
+            )
+            .border(
+                1.dp,
+                if (selected) ConsoleColor.brassBright.copy(alpha = 0.9f) else Color.White.copy(alpha = 0.055f),
+                shape,
+            )
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = String.format(Locale.US, "%02d", index + 1),
+            style = PicoTheme.typography.labelSmall.copy(
+                letterSpacing = 0.4.sp,
+                fontFeatureSettings = "tnum",
+            ),
+            color = if (selected) ConsoleColor.onBrass.copy(alpha = 0.62f) else ConsoleColor.muted,
+            maxLines = 1,
+        )
+        Spacer(Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+            Text(
+                text = title,
+                style = PicoTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = if (selected) ConsoleColor.onBrass else ConsoleColor.ivory,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = subtitle,
+                style = PicoTheme.typography.labelSmall.copy(fontSize = 11.sp, letterSpacing = 0.1.sp),
+                color = if (selected) ConsoleColor.onBrass.copy(alpha = 0.72f) else ConsoleColor.muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        when {
+            selected -> {
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "已选",
+                    style = PicoTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = ConsoleColor.onBrass,
+                    maxLines = 1,
+                )
+            }
+            !playable -> {
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "音域不足",
+                    style = PicoTheme.typography.labelSmall.copy(letterSpacing = 0.1.sp, fontSize = 11.sp),
+                    color = ConsoleColor.danger,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
 }
 
 /** 倒计时页:3-2-1,同时提示把手放到天线旁。 */

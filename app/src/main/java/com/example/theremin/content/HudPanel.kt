@@ -71,10 +71,10 @@ private val PAGE_TOP = 24.dp
 private val PAGE_BOTTOM = 20.dp
 
 /** 读数格的固定高度:两行读数占同样的高度,上下沿能对齐。 */
-private val METRIC_HEIGHT = 52.dp
+private val METRIC_HEIGHT = 48.dp
 
 /** 下拉框 / 曲目卡的高度。 */
-private val FIELD_HEIGHT = 56.dp
+private val FIELD_HEIGHT = 52.dp
 private val SONG_CARD_HEIGHT = 64.dp
 
 /** 次按钮的高度。 */
@@ -88,7 +88,7 @@ private val SLIDER_LABEL_WIDTH = 64.dp
 private val SLIDER_VALUE_WIDTH = 78.dp
 
 /** 「音高控制」三选一那行的行高:两行字(选项名 + 一行小字说明)刚好放下。 */
-private val PITCH_MODE_HEIGHT = 48.dp
+private val PITCH_MODE_HEIGHT = 44.dp
 
 /** 「音高控制」左边的行标签宽度:四个汉字要放得下。 */
 private val PITCH_MODE_LABEL_WIDTH = 80.dp
@@ -361,14 +361,14 @@ private fun SettingsPage(onBack: () -> Unit) {
             }
         }
 
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(12.dp))
 
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             MetricTile("固定 f₁", formatHz(telemetry?.fixedOscillatorHz), Modifier.weight(1f).height(METRIC_HEIGHT))
             MetricTile("可变 f₂", formatHz(telemetry?.variableOscillatorHz), Modifier.weight(1f).height(METRIC_HEIGHT))
             MetricTile("差频 Δf", beatText, Modifier.weight(1f).height(METRIC_HEIGHT))
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             MetricTile(
                 "音高天线",
@@ -383,26 +383,25 @@ private fun SettingsPage(onBack: () -> Unit) {
             MetricTile("音域", rangeLabel(lowMidi, highMidi), Modifier.weight(1f).height(METRIC_HEIGHT))
         }
 
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
 
         // 音高控制方式:三种并排,当前那种是实心黄铜。改的是"音高量哪一段距离",即时生效,并且记住。
         PitchModeRow()
 
+        Spacer(Modifier.height(8.dp))
+
+        // 吸附:打开后发声的音高吸到最近的十二平均律半音(标准音高)。
+        // 它只改"距离 → 发声"这一步,音高控制方式、音域、音色和音量手势都不动。
+        SwitchRow(
+            title = "吸附到标准音",
+            description = "手停在两格之间时,音高吸到最近的半音",
+            checked = ThereminSession.pitchSnap.value,
+        ) { ThereminSession.setPitchSnap(it) }
+
         Spacer(Modifier.weight(1f))
 
-        Row(
-            modifier = Modifier.fillMaxWidth().height(18.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("音域", style = consoleSectionStyle(), color = ConsoleColor.ivory)
-            Spacer(Modifier.weight(1f))
-            Text(
-                text = "${(highMidi - lowMidi) / 12} 个八度 · 可调",
-                style = consoleCaptionStyle(),
-                color = ConsoleColor.muted,
-            )
-        }
-        Spacer(Modifier.height(6.dp))
+        // 音域:两个下拉框。标题省掉了 —— 页眉右上已经有 RANGE 读数,下拉框自己写着"最低音/最高音",
+        // 腾出的这一行给了上面的「吸附」开关,面板总高仍然是 520dp(共享窗口上沿会裁掉更高的面板)。
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             NoteField(
                 label = "最低音",
@@ -441,9 +440,9 @@ private fun SettingsPage(onBack: () -> Unit) {
             valueText = String.format(Locale.US, "%.1f", ThereminSession.brightness.value),
         ) { ThereminSession.brightness.value = it }
 
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
         Text(
-            text = "三种音高控制即时生效 · 左手在环上方的高度决定音量",
+            text = "三种音高控制与吸附即时生效 · 左手在环上方的高度决定音量",
             style = consoleCaptionStyle(),
             color = ConsoleColor.muted,
             maxLines = 1,
@@ -719,22 +718,31 @@ private fun PlaySettingsPage(onBack: () -> Unit) {
             }
         }
 
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(10.dp))
 
         // 音高控制方式放在最上面:演奏中想换"量哪段距离"时,第一眼就能点到
         PitchModeRow()
 
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(6.dp))
+
+        // 吸附:打开后发声音高吸到最近的半音(标准音高),和自由演奏的状态是同一个
+        SwitchRow(
+            title = "吸附到标准音",
+            description = "手停在两格之间时,音高吸到最近的半音",
+            checked = ThereminSession.pitchSnap.value,
+        ) { ThereminSession.setPitchSnap(it) }
+
+        Spacer(Modifier.height(6.dp))
 
         Row(
-            modifier = Modifier.fillMaxWidth().height(18.dp),
+            modifier = Modifier.fillMaxWidth().height(16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("显示", style = consoleSectionStyle(), color = ConsoleColor.ivory)
             Spacer(Modifier.weight(1f))
             Eyebrow("DISPLAY", color = ConsoleColor.muted)
         }
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(4.dp))
         SwitchRow(
             title = "音高标尺",
             description = "右手连线上标出每个标准音的位置,按音级配色",
@@ -751,14 +759,14 @@ private fun PlaySettingsPage(onBack: () -> Unit) {
         Spacer(Modifier.weight(1f))
 
         Row(
-            modifier = Modifier.fillMaxWidth().height(18.dp),
+            modifier = Modifier.fillMaxWidth().height(16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("调音", style = consoleSectionStyle(), color = ConsoleColor.ivory)
             Spacer(Modifier.weight(1f))
             Text("拖动即时生效", style = consoleCaptionStyle(), color = ConsoleColor.muted)
         }
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(4.dp))
         SliderRow(
             label = "线性度",
             value = ThereminSession.softening.value,
@@ -772,9 +780,9 @@ private fun PlaySettingsPage(onBack: () -> Unit) {
             valueText = String.format(Locale.US, "%.1f", ThereminSession.brightness.value),
         ) { ThereminSession.brightness.value = it }
 
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
         Text(
-            text = "虚拟环境只切剧院与真实房间 · 琴和面板不受影响",
+            text = "吸附只改发声 · 虚拟环境只切剧院与真实房间",
             style = consoleCaptionStyle(),
             color = ConsoleColor.dim,
             maxLines = 1,
@@ -941,7 +949,7 @@ internal fun SwitchRow(
     onCheckedChange: (Boolean) -> Unit,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().height(46.dp),
+        modifier = Modifier.fillMaxWidth().height(44.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
@@ -1039,7 +1047,7 @@ internal fun SliderRow(
     onValueChange: (Float) -> Unit,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().height(56.dp),
+        modifier = Modifier.fillMaxWidth().height(52.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {

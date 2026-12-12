@@ -118,6 +118,9 @@ object PlayPlacement {
     /** 音高控制方式(真实距离 / X 轴 / Y 轴)。 */
     private const val KEY_PITCH_CONTROL_MODE = "pitchControlMode"
 
+    /** 音高吸附(打开后音高吸到最近的半音)。 */
+    private const val KEY_PITCH_SNAP = "pitchSnap"
+
     /** 旧记录的键:yaw 当时把 SDK 的度数直接当弧度用了,朝向不可信,只拿回位置和高度。 */
     private const val KEY_TABLE_POSE_LEGACY = "playTablePose"
 
@@ -188,6 +191,18 @@ object PlayPlacement {
             return
         }
         prefs.edit().putString(KEY_PITCH_CONTROL_MODE, mode.name).apply()
+    }
+
+    /** 上次选的音高吸附开关;没有记录默认关(保持原来的连续音高)。 */
+    fun loadPitchSnap(): Boolean = prefs()?.getBoolean(KEY_PITCH_SNAP, false) ?: false
+
+    fun savePitchSnap(on: Boolean) {
+        val prefs = prefs()
+        if (prefs == null) {
+            Log.w(TAG, "no context; pitch snap not saved")
+            return
+        }
+        prefs.edit().putBoolean(KEY_PITCH_SNAP, on).apply()
     }
 
     fun save(pose: TablePose) {

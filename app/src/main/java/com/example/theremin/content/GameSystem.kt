@@ -267,7 +267,13 @@ class GameSystem : System() {
         if (engine.pitchHandPoint == null || !distance.isFinite() || distance > engine.circuit.pitchFarM) {
             return null
         }
-        val hz = engine.circuit.beatHz(distance.toDouble())
+        // 打开音高吸附时,判定也认引擎**真正发出来**的标准音:听到什么就判什么。
+        // 手在两格之间时,判定用的就是吸过去的那个音,和耳朵一致。
+        val hz = if (engine.soundingBeatHz.isFinite()) {
+            engine.soundingBeatHz
+        } else {
+            engine.circuit.beatHz(distance.toDouble())
+        }
         if (!hz.isFinite() || hz < MIN_SOUNDING_HZ) return null
         return NoteNames.midiFromHz(hz).toFloat()
     }

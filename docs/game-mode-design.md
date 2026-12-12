@@ -108,7 +108,7 @@
 | `game/GameHud.kt` | 面板 / 音高带要的不可变快照（Compose 只读它） |
 | `game/GameCommand.kt` | 面板动作请求（开始 / 重来 / 结束 / 换难度） |
 | `game/GameController.kt` | 一局的生命周期、命令、时钟；Android 侧 `GameSystem` 只做很薄的适配 |
-| `content/GamePanel.kt` | 准备 / 倒计时 / 演奏 / 结算四页 |
+| `content/GamePanel.kt` | 准备 / 曲目选择 / 倒计时 / 演奏 / 结算五页;准备页曲目卡可进曲目选择页 |
 | `content/GameRunway.kt` | 3D 斜音符跑道（半透明渐变台面/发光判定线和导轨/八度线/音量面/音符池/目标闸门/跟手光标/打击特效/飘字） |
 | `game/GameDynamics.kt` | 力度 → 音符块高度、左手高度 → 音量面、判定容差 |
 

@@ -25,6 +25,9 @@ internal object TheaterTextures {
     /**
      * 观众席座椅布:浅色底上画"每张椅子一道竖缝 + 坐垫的横向分块",
      * 材质再乘成近黑,于是一整条长条也能看出是一排椅子,而不用为每张椅子建实体。
+     *
+     * 每排座椅段现在有 9.4 米长(四面台的看台比舞台边长还宽),所以贴图里画 16 张椅子:
+     * 一张约 0.59 米,和真实剧院座椅的间距差不多;原来 8 张会被拉宽成 1.2 米,远看像一块灰板。
      */
     fun seats(): TextureResource = TextureResource.create(seatBitmap())
 
@@ -41,13 +44,13 @@ internal object TheaterTextures {
             val y = height * i / 8f
             canvas.drawRect(RectF(0f, y, width.toFloat(), y + height / 8f), shade)
         }
-        // 每张椅子的竖缝:一排 8 张
+        // 每张椅子的竖缝:一排 16 张
         val seam = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.rgb(96, 100, 110)
             strokeWidth = 3f
         }
-        for (i in 1 until 8) {
-            val x = width * i / 8f
+        for (i in 1 until 16) {
+            val x = width * i / 16f
             canvas.drawLine(x, 0f, x, height.toFloat(), seam)
         }
         // 竖缝两侧的浅色高光,让椅子有体积
@@ -55,9 +58,9 @@ internal object TheaterTextures {
             color = Color.rgb(214, 216, 220)
             strokeWidth = 1.5f
         }
-        for (i in 1 until 8) {
-            val x = width * i / 8f
-            canvas.drawLine(x - 3f, 0f, x - 3f, height.toFloat(), edge)
+        for (i in 1 until 16) {
+            val x = width * i / 16f
+            canvas.drawLine(x - 2f, 0f, x - 2f, height.toFloat(), edge)
         }
         // 细布纹
         val random = Random(9)

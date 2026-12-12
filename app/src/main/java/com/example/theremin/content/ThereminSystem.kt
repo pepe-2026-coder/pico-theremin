@@ -151,6 +151,8 @@ class ThereminSystem : System() {
         engine.stretch = refs.stretch
         // 音高控制方式(真实距离 / 桌面 X 轴 / 桌面 Y 轴):只改测哪一段距离,不影响音域和音量
         engine.pitchControlMode = ThereminSession.pitchControlMode.value
+        // 音高吸附:打开后发声音高吸到最近的半音(标准音高),只改"距离 → 发声"这一步
+        engine.pitchSnap = ThereminSession.pitchSnap.value
         // 游戏"简单演奏":音高用跑道上的映射;音量仍然由左手在音量环上方的高度决定
         engine.pitchOverrideHz = ThereminSession.gamePitchOverrideHz
         engine.pitchGateOverride = ThereminSession.gamePitchGate
@@ -192,11 +194,14 @@ class ThereminSystem : System() {
     /**
      * 把这一帧的音高和音量写进示波器面板的缓冲(见 [ScopeTrace])。
      * 手不在感应范围、也不在演示时写 NaN,面板在那一段断开轨迹。
+     *
+     * 音高用引擎**真正发出来**的差频:打开吸附时轨迹会变成一级一级的标准音,
+     * 和耳朵听到的一致;关掉吸附时它就是手的位置对应的连续音。
      */
     private fun pushScope(engine: ThereminEngine) {
         val circuit = engine.circuit
         val distance = engine.pitchDistanceM
-        val hz = if (distance.isFinite()) circuit.beatHz(distance.toDouble()) else Double.NaN
+        val hz = engine.soundingBeatHz
         val sounding = hz.isFinite() && hz > MIN_SCOPE_HZ && distance <= circuit.pitchFarM
         val midi = if (sounding) NoteNames.midiFromHz(hz).toFloat() else Float.NaN
         // 左手不在音量环上方时音量环不工作,面板上的音量柱按 0 画
@@ -692,16 +697,21 @@ class ThereminSystem : System() {
         }
         if (time >= nextLogAt) {
             nextLogAt = time + LOG_INTERVAL_S
+            // raw = 手的位置对应的连续音高(没吸附时听到的就是它);snap 打开时 beat 会被换成最近的标准音,
+            // 真机上直接对比这两个数就能确认吸附有没有在起作用。
+            val rawBeat = engine.circuit.beatHz(engine.pitchDistanceM.toDouble())
             Log.i(
                 TAG,
                 String.format(
                     Locale.US,
-                    "source=%s timbre=%s power=%b beat=%.1fHz gain=%.2f pitch=%.3fm volume=%.3fm above=%b tracking=%s " +
+                    "source=%s timbre=%s power=%b snap=%b beat=%.1fHz raw=%.1fHz gain=%.2f pitch=%.3fm volume=%.3fm above=%b tracking=%s " +
                         "curl=%.2f/%.2f fist=%b/%b near=%b/%b grab=%b table=%s palmL=%s palmR=%s",
                     source,
                     ThereminSession.timbre.value.name,
                     ThereminSession.powerOn.value,
+                    ThereminSession.pitchSnap.value,
                     telemetry.beatHz,
+                    rawBeat,
                     telemetry.volumeGain,
                     telemetry.pitchDistanceM,
                     telemetry.volumeDistanceM,

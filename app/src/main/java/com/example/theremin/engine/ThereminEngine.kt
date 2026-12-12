@@ -41,6 +41,25 @@ class ThereminEngine(context: Context) {
         private set
 
     /**
+     * 音高吸附:打开后发声的音高吸到最近的十二平均律半音(标准音高)。
+     * 测距、手部控制点、音域和音量手势都不变,只改"距离 → 发声频率"这一步(见 [PitchSnap])。
+     */
+    var pitchSnap: Boolean = false
+
+    private val pitchSnapQuantizer = PitchSnap()
+
+    /**
+     * 这一帧实际**发出来**的差频(Hz)。吸附打开时它是吸附后的标准音;没有手或超出感应范围是 NaN。
+     * 面板读数、示波器轨迹和游戏判定都认它,免得"看到的音名"和"听到的音"不是同一个。
+     */
+    var soundingBeatHz: Double = Double.NaN
+        private set
+
+    /** 这一帧实际发声用的距离(米):吸附打开时是最近标准音对应的距离,否则就是 [pitchDistanceM]。 */
+    var soundingDistanceM: Float = Float.POSITIVE_INFINITY
+        private set
+
+    /**
      * 左手在音量环**上方**的高度(米)。音量环是水平的,音量只由手越过环面的高度决定;
      * 手不在环的正上方时这个值是无穷大,并且 [volumeActive] 为 false。
      */
@@ -157,22 +176,38 @@ class ThereminEngine(context: Context) {
 
         // 简单演奏:音高直接听覆盖值;音量仍然由左手在环上方的高度决定(游戏里音量也是演奏的一部分)
         val overrideHz = pitchOverrideHz
-        val soundingDistance = if (overrideHz != null) {
-            circuit.distanceForBeatHz(overrideHz)
+        // 手到天线这段距离本来对应的差频。吸附打开时,发声改用离它最近的标准音。
+        val rawBeatHz = if (pitchDistanceM.isFinite()) circuit.beatHz(pitchDistanceM.toDouble()) else Double.NaN
+        // 吸附只作用于自由演奏/真实演奏:游戏的简单演奏本来就用跑道上的标准音当音高,
+        // 这时把量化器清掉,免得手回到自由演奏时还留着上一段的滞回。
+        val snappedDistance: Double? = if (pitchSnap && overrideHz == null) {
+            val range = circuit.midiRange()
+            snappedSoundingDistance(pitchSnapQuantizer, circuit, pitchDistanceM, range.first, range.last)
         } else {
-            pitchDistanceM.toDouble()
+            pitchSnapQuantizer.reset()
+            null
         }
+        soundingBeatHz = overrideHz ?: snappedDistance?.let { circuit.beatHz(it) } ?: rawBeatHz
+        val soundingDistance = when {
+            overrideHz != null -> circuit.distanceForBeatHz(overrideHz)
+            snappedDistance != null -> snappedDistance
+            else -> pitchDistanceM.toDouble()
+        }
+        soundingDistanceM = soundingDistance.toFloat()
         synth.targetPitchDistanceM = soundingDistance
         synth.targetVolumeDistanceM = volumeDistanceM.toDouble()
         // 手不在环上方时把门限拉到 0:音高还在跟手,但没有声音
         synth.volumeGate = if (volumeActive) 1.0 else 0.0
-        // 手不在场,或离音高天线超过感应范围:渐变到静音,不会一直响最低音
+        // 手不在场,或离音高天线超过感应范围:渐变到静音,不会一直响最低音。
+        // 吸附会把发声距离拉回音域内,所以门限必须看**手的真实距离**(简单演奏看覆盖值那段距离),
+        // 否则手离开感应范围后还会被吸附成最低音一直响。
+        val gateDistance = if (overrideHz != null) soundingDistance else pitchDistanceM.toDouble()
         val far = circuit.pitchFarM
         val baseGate = when {
             right == null -> 0.0
-            soundingDistance <= far -> 1.0
-            soundingDistance >= far + RANGE_MARGIN_M -> 0.0
-            else -> 1.0 - (soundingDistance - far) / RANGE_MARGIN_M
+            gateDistance <= far -> 1.0
+            gateDistance >= far + RANGE_MARGIN_M -> 0.0
+            else -> 1.0 - (gateDistance - far) / RANGE_MARGIN_M
         }
         // 游戏简单演奏:手不在琴正前方那块区域里时也静音(音高覆盖值会留着,免得手一抖就换音)
         synth.rangeGate = baseGate * (pitchGateOverride?.coerceIn(0.0, 1.0) ?: 1.0)
@@ -196,10 +231,12 @@ class ThereminEngine(context: Context) {
     fun telemetry(): Telemetry {
         val pitch = pitchDistanceM.toDouble()
         val volume = volumeDistanceM.toDouble()
-        val beat = circuit.beatHz(pitch)
+        // 打开吸附时,面板上的差频和音名要显示**真正发出来**的那个标准音,
+        // 不能还是手的位置对应的连续音 —— 否则看到的音名和听到的音对不上。
+        val beat = if (soundingBeatHz.isFinite()) soundingBeatHz else circuit.beatHz(pitch)
         return Telemetry(
             fixedOscillatorHz = circuit.fixedOscillatorHz,
-            variableOscillatorHz = circuit.variableOscillatorHzAt(pitch),
+            variableOscillatorHz = circuit.fixedOscillatorHz - beat,
             beatHz = beat,
             note = if (beat > 20.0) NoteNames.nearest(beat) else null,
             pitchCapacitancePF = circuit.pitchCapacitanceF(pitch) * 1e12,

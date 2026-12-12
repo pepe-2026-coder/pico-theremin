@@ -75,6 +75,19 @@ object ThereminSession {
         PlayPlacement.savePitchControlMode(mode)
     }
 
+    /**
+     * 音高吸附:打开后发声的音高吸到最近的十二平均律半音(标准音高)。
+     * 只改"距离 → 发声频率"这一步,音高控制方式、音域、音色和音量手势都不变;
+     * 选择会记进 SharedPreferences,下次演奏直接恢复。
+     */
+    val pitchSnap = mutableStateOf(false)
+
+    /** 改音高吸附并记住它(两处设置页共用这一个入口)。 */
+    fun setPitchSnap(on: Boolean) {
+        pitchSnap.value = on
+        PlayPlacement.savePitchSnap(on)
+    }
+
     /** 音域的最低音(MIDI 音符号,36 = C2)。 */
     val lowMidi = mutableStateOf(36)
 
