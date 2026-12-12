@@ -45,7 +45,8 @@ class SwitchClickAudio(private val sampleRate: Int = 48_000) {
 
     private fun trackFor(on: Boolean): AudioTrack? {
         val cached = if (on) onTrack else offTrack
-        if (cached != null && cached.state == AudioTrack.STATE_INITIALIZED) return cached
+        // 同 GameHitAudio:MODE_STATIC 建好时是 STATE_NO_STATIC_DATA(2),只有 0 才是真的失败
+        if (cached != null && cached.state != AudioTrack.STATE_UNINITIALIZED) return cached
 
         val pcm = if (on) onPcm else offPcm
         val track = AudioTrack.Builder()
@@ -65,7 +66,7 @@ class SwitchClickAudio(private val sampleRate: Int = 48_000) {
             .setTransferMode(AudioTrack.MODE_STATIC)
             .setBufferSizeInBytes(pcm.size * BYTES_PER_SAMPLE)
             .build()
-        if (track.state != AudioTrack.STATE_INITIALIZED) {
+        if (track.state == AudioTrack.STATE_UNINITIALIZED) {
             Log.e(TAG, "switch click AudioTrack not initialised: state=${track.state}")
             track.release()
             return null
@@ -73,6 +74,11 @@ class SwitchClickAudio(private val sampleRate: Int = 48_000) {
         val written = track.write(pcm, 0, pcm.size)
         if (written < 0) {
             Log.e(TAG, "switch click AudioTrack.write failed: $written")
+            track.release()
+            return null
+        }
+        if (track.state != AudioTrack.STATE_INITIALIZED) {
+            Log.e(TAG, "switch click AudioTrack still has no static data: state=${track.state}")
             track.release()
             return null
         }

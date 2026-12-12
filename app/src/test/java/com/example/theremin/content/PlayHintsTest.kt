@@ -42,8 +42,31 @@ class PlayHintsTest {
     fun trackingStoppedIsReportedAsDisconnected() {
         // SDK 的状态是 "supportState / state":SUPPORTED / STOPPED 以前会被 contains 误判成"可用"
         assertEquals("已断开", PlayHints.trackingLabel("SUPPORTED / STOPPED"))
-        assertTrue(PlayHints.trackingBroken("SUPPORTED / STOPPED", granted = true))
-        assertEquals("手部追踪已断开 · 请重新进入演奏", PlayHints.gestureHint("SUPPORTED / STOPPED", telemetry()))
+        assertTrue(PlayHints.trackingBroken("SUPPORTED / STOPPED", granted = true, inFullSpace = true))
+        assertEquals(
+            "手部追踪不可用 · 检查头显的手部追踪权限",
+            PlayHints.gestureHint("SUPPORTED / STOPPED", telemetry()),
+        )
+    }
+
+    @Test
+    fun sharedSpacePendingIsNotAnError() {
+        // 真机在共享空间里报的就是 DEVICE_NOT_SUPPORTED / PENDING:手部追踪只在 Full Space 可用,
+        // 这是正常待命,主界面不能红灯报警、也不能写"不可用"。
+        val pending = "DEVICE_NOT_SUPPORTED / PENDING"
+        assertEquals("共享空间待命", PlayHints.trackingLabel(pending))
+        assertFalse(PlayHints.trackingBroken(pending, granted = true, inFullSpace = false))
+        assertFalse(PlayHints.trackingBroken(pending, granted = true, inFullSpace = true))
+        assertEquals(
+            "点开始演奏进入空间,再用手控制音高和音量",
+            PlayHints.gestureHint(pending, telemetry(), inFullSpace = false),
+        )
+    }
+
+    @Test
+    fun fullSpaceWithoutStartStillAsksToWait() {
+        assertEquals("正在启动手部追踪…", PlayHints.gestureHint("SUPPORTED / PENDING", telemetry(), inFullSpace = true))
+        assertEquals("正在启动手部追踪…", PlayHints.gestureHint("", telemetry(), inFullSpace = true))
     }
 
     @Test
@@ -52,14 +75,7 @@ class PlayHintsTest {
             "手部追踪未授权 · 到共享控制台重新申请",
             PlayHints.gestureHint(started, telemetry(), trackingGranted = false),
         )
-        assertTrue(PlayHints.trackingBroken(started, granted = false))
-    }
-
-    @Test
-    fun blankOrPendingTrackingSaysStarting() {
-        assertEquals("正在启动手部追踪…", PlayHints.gestureHint("", telemetry()))
-        assertEquals("正在启动手部追踪…", PlayHints.gestureHint("PENDING", telemetry()))
-        assertFalse(PlayHints.trackingBroken("PENDING", granted = true))
+        assertTrue(PlayHints.trackingBroken(started, granted = false, inFullSpace = false))
     }
 
     @Test

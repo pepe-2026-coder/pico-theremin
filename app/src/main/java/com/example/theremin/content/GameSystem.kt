@@ -290,6 +290,7 @@ class GameSystem : System() {
             trackingOk = !PlayHints.trackingBroken(
                 ThereminSession.trackingStatus.value,
                 ThereminSession.handTrackingGranted.value,
+                inFullSpace = ThereminSession.stageOpen.value,
             ),
         )
         mainHandler.post {
@@ -305,7 +306,7 @@ class GameSystem : System() {
         val trackingText = PlayHints.trackingLabel(tracking)
         return when {
             GAME_AUTOPLAY_DEBUG -> "调试自动演奏 · $trackingText"
-            PlayHints.trackingBroken(tracking, granted) -> "手部追踪不可用 · 检查头显的手部追踪权限"
+            PlayHints.trackingBroken(tracking, granted, ThereminSession.stageOpen.value) -> "手部追踪不可用 · 检查头显的手部追踪权限"
             engine.pitchHandPoint == null -> "把手抬到琴正前方 · $trackingText"
             requiredVolume != null && !GameDynamics.volumeReaches(volumeLevel, requiredVolume) ->
                 "左手抬高 · 音量面 ${(volumeLevel * 100).roundToInt()}% / ${(requiredVolume * 100).roundToInt()}%"

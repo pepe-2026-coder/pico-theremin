@@ -136,7 +136,7 @@ private fun MainPage(onSettings: () -> Unit) {
     val tracking = ThereminSession.trackingStatus.value
     val powerOn = ThereminSession.powerOn.value
     val granted = ThereminSession.handTrackingGranted.value
-    val trackingBroken = PlayHints.trackingBroken(tracking, granted)
+    val trackingBroken = PlayHints.trackingBroken(tracking, granted, inFullSpace = stageOpen)
     val navigator = LocalSpatialNavigator.current
     val scope = rememberCoroutineScope()
     // 自动演示的曲子如果放不进当前音域,演示其实一声不响;状态灯不能还写"演示中"
@@ -625,7 +625,8 @@ private fun ColumnScope.PlayPage(onSettings: () -> Unit) {
     val granted = ThereminSession.handTrackingGranted.value
     val tracking = ThereminSession.trackingStatus.value
     val hand = ThereminSession.handSource.value
-    val trackingBroken = PlayHints.trackingBroken(tracking, granted)
+    // 演奏面板只挂在 Stage 里,进到这儿就是 Full Space
+    val trackingBroken = PlayHints.trackingBroken(tracking, granted, inFullSpace = true)
     // POWER OFF 时整台琴静音:即使手在感应范围里,也必须显示"静音",不然用户会以为琴坏了
     val sounding = powerOn && telemetry?.pitchInRange == true
     val pitchInRange = telemetry?.pitchInRange == true

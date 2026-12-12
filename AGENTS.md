@@ -537,6 +537,25 @@ MIDI(`tools/songs/midi/songbie.mid`)后再走同一个转换工具;`SongAccuracy
   `GameSessionTest` 补 2 个用例(理想演奏的最后一音是完美且加分、全程无手时最后一音是失误)。
 - 模拟器截图(`artifacts/ui-polish/28-game-playing.png`)确认演奏页这一行在 420×540dp 面板里排得下。
 
+把这一轮装到真机(PICO B3110 / swan)后,发现三个只在真机暴露的问题,已修:
+- **共享空间里追踪状态被误报成"不可用"**:真机在共享空间报 `NOT_IN_FULL_SPACE / PENDING`
+  (模拟器报 `DEVICE_NOT_SUPPORTED / PENDING`),这是正常待命 —— 手部追踪只在 Full Space 可用。
+  `PlayHints` 现在按 `inFullSpace` 分开判断:`PENDING` 在 `UNSUPPORTED` 之前翻译成"共享空间待命",
+  共享空间里只有 STOPPED/ERROR/DENIED 才报警;Full Space 里非 STARTED 的 UNSUPPORTED/STOPPED 才报警。
+  主界面不再红灯"追踪异常"。
+- **静态音轨状态判断错了,真机上判定音和 POWER 咔哒声一直出不来**:
+  `AudioTrack` 在 `MODE_STATIC` 刚建好、还没写数据时是 `STATE_NO_STATIC_DATA(2)`,不是坏掉;
+  `GameHitAudio` / `SwitchClickAudio` 原来只认 `STATE_INITIALIZED(1)`,于是每帧重建、每帧打
+  `game hit AudioTrack not initialised: ... state=2`,声音永远放不出。改成只有
+  `STATE_UNINITIALIZED(0)` 才算失败、写满静态缓冲后仍是 NO_STATIC_DATA 才释放重试。
+  真机重装后该警告消失,琴的音频线程 `underruns=0`。
+- **Stage 沉浸度默认 50,琴/桌子/面板在真机上是半透明的**:`Mixed` 下 `immersion` 控制的是
+  **整个 Stage 虚拟内容的不透明度**,默认 50 时真机截图里几乎只能看到真实房间,琴和面板非常淡
+  (`artifacts/device-polish/02-stage.png` 可见极淡的旋钮/文字)。
+  现在 `Main.kt` 的 Stage 用 `Immersion(100, 100, 100)`:默认且范围都锁 100,
+  琴和面板完全不透明,系统旋钮也不可能再把它们淡掉;背景是剧院还是真实房间仍由应用开关决定。
+  待戴上头显重进 Stage 确认(日志里 `immersion=100, immersion range[100, 100]`)。
+
 未验证:音频延迟和音质的主观感受、帧率;桌面默认 0.55 米和"记住上次摆放"只验证到编译和单元测试,真机上还没试。
 POWER 开关这一轮:捏合判定和咔哒声有 15 个 JVM 用例,模拟器上确认了场景能建起来(165 个零件、不崩、日志里 `power=true`);
 但"捏一下能不能真的拨动"必须真机裸手试,拨杆/指示灯的实际观感和咔哒声的量感也还没调过。

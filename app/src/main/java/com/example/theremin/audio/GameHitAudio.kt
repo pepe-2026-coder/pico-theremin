@@ -67,7 +67,10 @@ class GameHitAudio(private val sampleRate: Int = 48_000) {
 
     private fun trackFor(slot: Slot): AudioTrack? {
         val cached = tracks[slot]
-        if (cached != null && cached.state == AudioTrack.STATE_INITIALIZED) return cached
+        // MODE_STATIC 在写入数据之前是 STATE_NO_STATIC_DATA(2),不是"坏掉":
+        // 只有 STATE_UNINITIALIZED(0) 才真的建不出来。以前只认 STATE_INITIALIZED,
+        // 真机上就会每帧重建、每帧打一条 "not initialised",判定音永远出不来(模拟器里碰巧不触发)。
+        if (cached != null && cached.state != AudioTrack.STATE_UNINITIALIZED) return cached
 
         val pcm = pcmFor(slot)
         val track = AudioTrack.Builder()
@@ -88,7 +91,7 @@ class GameHitAudio(private val sampleRate: Int = 48_000) {
             .setBufferSizeInBytes(pcm.size * BYTES_PER_SAMPLE)
             .build()
         // 建不出来只记日志不抛:没有音频设备的模拟器/被占用的机器上,游戏逻辑还得照常跑
-        if (track.state != AudioTrack.STATE_INITIALIZED) {
+        if (track.state == AudioTrack.STATE_UNINITIALIZED) {
             Log.w(TAG, "game hit AudioTrack not initialised: ${slot.label} state=${track.state}")
             track.release()
             return null
@@ -96,6 +99,13 @@ class GameHitAudio(private val sampleRate: Int = 48_000) {
         val written = track.write(pcm, 0, pcm.size)
         if (written < 0) {
             Log.w(TAG, "game hit AudioTrack.write failed: ${slot.label} written=$written")
+            track.release()
+            return null
+        }
+        // 写满静态缓冲后状态会变成 INITIALIZED;要是仍然是 NO_STATIC_DATA,说明这一条不能放,
+        // 释放掉下次重试,别留下一条永远播不出声的音轨。
+        if (track.state != AudioTrack.STATE_INITIALIZED) {
+            Log.w(TAG, "game hit AudioTrack still has no static data: ${slot.label} state=${track.state}")
             track.release()
             return null
         }

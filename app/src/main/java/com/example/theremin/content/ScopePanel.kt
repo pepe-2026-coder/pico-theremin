@@ -180,7 +180,7 @@ fun ScopePanel() {
                         Text(
                             text = hint,
                             style = consoleCaptionStyle(),
-                            color = if (PlayHints.trackingBroken(tracking, granted) || !powerOn) {
+                            color = if (PlayHints.trackingBroken(tracking, granted, inFullSpace = true) || !powerOn) {
                                 ConsoleColor.danger.copy(alpha = 0.85f)
                             } else {
                                 ConsoleColor.muted
