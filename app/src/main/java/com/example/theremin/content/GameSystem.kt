@@ -13,6 +13,8 @@ import com.example.theremin.engine.ThereminLayout
 import com.example.theremin.game.GameAutoPlayer
 import com.example.theremin.game.GameCommand
 import com.example.theremin.game.GameController
+import com.example.theremin.game.GameDifficulty
+import com.example.theremin.game.GameSpeed
 import com.example.theremin.game.GameDynamics
 import com.example.theremin.game.GameLaneFrame
 import com.example.theremin.game.GamePlayMode
@@ -45,7 +47,7 @@ internal const val GAME_AUTOPLAY_DEBUG = false
  * 每帧:
  *  1. 同步曲目 / 音域 / 难度;
  *  2. 消费面板动作(开始 / 重来 / 结束 / 换难度);
- *  3. 把手部音高和左手音量面高度喂给 [GameController];
+ *  3. 把手部音高和左手波峰高度喂给 [GameController];
  *  4. 更新场景里的跑道、目标环和引导线;
  *  5. 以 30fps 把 [com.example.theremin.game.GameHud] / [com.example.theremin.game.GameLaneFrame] 发布给面板。
  *
@@ -80,30 +82,37 @@ class GameSystem : System() {
         time += context.deltaTime
         val engine = ThereminSession.engine
         val refs = ThereminSession.playRefs
-        val active = ThereminSession.gameMode.value &&
+        val tutorial = ThereminSession.guide.value?.takeIf { it.rhythm }
+        val active = ThereminSession.runwayActive &&
             ThereminSession.stageOpen.value &&
             engine != null &&
             refs?.root != null
-        if (!active || engine == null) {
+        if (!active) {
             if (running) stop()
             return
         }
         if (!running) {
             running = true
             nextPublishAt = 0f
-            controller.setDifficulty(ThereminSession.gameDifficulty.value)
+            controller.setDifficulty(if (tutorial != null) GameDifficulty.EASY else ThereminSession.gameDifficulty.value)
             if (GAME_AUTOPLAY_DEBUG) Log.i(TAG, "game autoplay debug is ON")
         }
 
         // 曲目 / 音域同步(演奏中不会被重建)
-        val song = SongLibrary.select(ThereminSession.songs.value, ThereminSession.songId.value)
-        controller.refresh(song, song?.title ?: "", ThereminSession.lowMidi.value, ThereminSession.highMidi.value)
+        if (tutorial != null) {
+            controller.refresh(tutorial.phrase, tutorial.phrase.title, FirstLesson.LOW, FirstLesson.HIGH, GameSpeed.HALF)
+        } else {
+            val song = SongLibrary.select(ThereminSession.songs.value, ThereminSession.songId.value)
+            controller.refresh(song, song?.title ?: "", ThereminSession.lowMidi.value, ThereminSession.highMidi.value,
+                ThereminSession.gameSpeed.value)
+        }
 
         // 面板动作
         ThereminSession.gameCommand?.let { command ->
             ThereminSession.gameCommand = null
             if (command is GameCommand.SetDifficulty) {
                 ThereminSession.gameDifficulty.value = command.difficulty
+                PlayPlacement.saveSession()
             }
             controller.submit(command)
         }
@@ -114,7 +123,11 @@ class GameSystem : System() {
         // 演奏区域:琴身正前方、音高天线左边的这块,宽度跟着乐器加宽
         val stretch = engine.stretch
         val halfWidth = ThereminLayout.playAreaHalfWidth(stretch)
-        val mode = ThereminSession.gamePlayMode.value
+        val mode = when {
+            tutorial != null -> GamePlayMode.SIMPLE
+            ThereminSession.gameAdjusting.value -> GamePlayMode.REAL
+            else -> ThereminSession.gamePlayMode.value
+        }
         val mapper = RunwayMapper(
             playArea = PlayArea(halfWidthM = halfWidth),
             lane = controller.session?.lane ?: LaneLayout(48, 84),
@@ -152,8 +165,16 @@ class GameSystem : System() {
         ThereminSession.gamePitchOverrideHz = pitchOverrideHz
         ThereminSession.gamePitchGate = pitchGate
 
-        // 左手音量面的高度:轨道上的音符块就悬在这个高度,够到才算击中
-        val volumeLevel = GameDynamics.volumeLevel(engine.volumeDistanceM, engine.volumeActive)
+        // 只辅助音量。右手未到位时不向计分器送音高，也不显示波峰。
+        val assisted = ThereminSession.autoVolume && !ThereminSession.gameAdjusting.value
+        if (engine.synth.muted || (assisted && !engine.assistReady)) {
+            currentPlayerMidi = null
+            playerPosition = null
+        }
+        val volumeLevel = if (assisted) {
+            controller.session?.assistedLevel(controller.time + context.deltaTime, currentPlayerMidi != null) ?: 0f
+        } else GameDynamics.volumeLevel(engine.volumeDistanceM, engine.volumeActive)
+        ThereminSession.gameAssistGain = if (assisted && volumeLevel > 0f) .24 + .48 * volumeLevel else 0.0
 
         // 无障碍:怕晕/怕闪的玩家可以在调整模式里把跑道抖动和闪光减半
         ThereminSession.gameRunway?.reduceJuice = ThereminSession.reduceJuice.value
@@ -170,6 +191,10 @@ class GameSystem : System() {
             previousPhase = session?.phase
         }
         // 倒计时滴答 / 起跑音 / 连击里程碑:也只在变化的那一刻响一次
+        if (tutorial == null && !GAME_AUTOPLAY_DEBUG && session?.phase == GameSession.Phase.FINISHED &&
+            previousPhase != GameSession.Phase.FINISHED) {
+            PlayPlacement.bestScore(session.song.id, session.difficulty, mode, session.score)
+        }
         onGameAudio(session)
         if (session == null) {
             reportedJudgements = 0
@@ -185,6 +210,7 @@ class GameSystem : System() {
                     rating = rating,
                     missReason = session.missReasonOf(index),
                     scoreGain = session.scoreGainOf(index),
+                    requiredVolume = session.requiredVolumeOf(index) ?: GameDynamics.MIN_REQUIRED_VOLUME,
                 )
                 playHitSound(rating)
             }
@@ -293,8 +319,16 @@ class GameSystem : System() {
                 inFullSpace = ThereminSession.stageOpen.value,
             ),
         )
+        val guide = ThereminSession.guide.value
+        val frame = if (guide?.rhythm == true) {
+            val session = controller.session
+            hud.copy(missedNotes = (0 until hud.judgedCount).filterTo(mutableSetOf()) {
+                session?.ratingOf(it) == GameRating.MISS
+            })
+        } else hud
         mainHandler.post {
-            ThereminSession.gameHud.value = hud
+            if (ThereminSession.guide.value === guide && ThereminSession.runwayActive)
+                ThereminSession.gameHud.value = frame
         }
     }
 
@@ -307,9 +341,12 @@ class GameSystem : System() {
         return when {
             GAME_AUTOPLAY_DEBUG -> "调试自动演奏 · $trackingText"
             PlayHints.trackingBroken(tracking, granted, ThereminSession.stageOpen.value) -> "手部追踪不可用 · 检查头显的手部追踪权限"
+            engine.synth.muted -> "琴已静音 · 检查 POWER 开关"
+            ThereminSession.autoVolume && !ThereminSession.gameAdjusting.value ->
+                if (engine.assistReady) "单手辅助 · 右手放低收音" else "把右手抬到琴身上方 · 自动控音量"
             engine.pitchHandPoint == null -> "把手抬到琴正前方 · $trackingText"
             requiredVolume != null && !GameDynamics.volumeReaches(volumeLevel, requiredVolume) ->
-                "左手抬高 · 音量面 ${(volumeLevel * 100).roundToInt()}% / ${(requiredVolume * 100).roundToInt()}%"
+                "左手抬高 · 波峰 ${(volumeLevel * 100).roundToInt()}% / ${(requiredVolume * 100).roundToInt()}%"
 
             else -> "${ThereminSession.handSource.value} · $trackingText"
         }
@@ -324,6 +361,7 @@ class GameSystem : System() {
         ThereminSession.gameCommand = null
         ThereminSession.gamePitchOverrideHz = null
         ThereminSession.gamePitchGate = null
+        ThereminSession.gameAssistGain = 0.0
         lastSimplePitchHz = null
         reportedJudgements = 0
         sessionSeen = null

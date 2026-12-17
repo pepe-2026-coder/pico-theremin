@@ -1,6 +1,11 @@
 package com.example.theremin
 
+import androidx.compose.ui.unit.dp
 import com.example.theremin.content.HomeVolume
+import com.example.theremin.content.ScoreWindow
+import com.pico.spatial.ui.foundation.dsl.Form
+import com.pico.spatial.ui.foundation.dsl.WindowContainer
+import com.pico.spatial.ui.foundation.dsl.WindowContainerSize
 import com.example.theremin.content.PlayStage
 import com.example.theremin.content.ThereminSession
 import com.pico.spatial.ui.design.PicoTheme
@@ -17,13 +22,16 @@ fun mainApp(scope: SpatialAppScope) =
                 HomeVolume()
             }
         }
+        WindowContainer(
+            id = ThereminSession.SCORE_WINDOW_ID,
+            form = Form.Planar,
+            defaultSize = WindowContainerSize(width = 840.dp, height = 580.dp),
+            enableMaterialBackground = false,
+        ) {
+            PicoTheme { ScoreWindow() }
+        }
         // 非默认 Stage:不自动打开,点"开始演奏"时才打开,把空间切到 Full Space
-        // 样式在 openStage() 时传 Mixed(见 PLAY_STAGE_STYLE):真实房间始终可见、虚拟内容完整渲染,
-        // 演奏背景就是现实空间,应用不再搭任何虚拟环境。不能用 Progressive 的沉浸度 ——
-        // 那是整个 Stage 的混合比例,会连琴和面板一起淡掉,原因见 PlayEnvironment.kt。
-        // 沉浸度锁死 100:Mixed 下它控制的是**整个 Stage 虚拟内容的不透明度**,
-        // 默认 50 时真机上琴、桌子、面板全是半透明的(截图里几乎看不见),系统旋钮往回拧还会更淡。
-        // 范围也锁在 [100,100],用户不可能把琴和面板淡掉。
+        // MR 开关只控制剧院网格。Mixed 下的系统沉浸度影响包括琴和面板在内的整个舞台。
         Stage(
             id = ThereminSession.PLAY_STAGE_ID,
             immersion = Immersion(100, 100, 100),

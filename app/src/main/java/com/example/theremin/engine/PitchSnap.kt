@@ -76,9 +76,14 @@ fun snappedSoundingDistance(
     distanceM: Float,
     lowMidi: Int,
     highMidi: Int,
+    guideTarget: Int? = null,
 ): Double? {
     if (!distanceM.isFinite()) return null
-    val midi = quantizer.snappedMidi(circuit.beatHz(distanceM.toDouble())) ?: return null
+    val rawHz = circuit.beatHz(distanceM.toDouble())
+    val nearest = quantizer.snappedMidi(rawHz) ?: return null
+    // 仅入门短句放宽目标环。相隔全音的两个目标之间仍须移动右手。
+    val midi = if (guideTarget != null && abs(NoteNames.midiFromHz(rawHz) - guideTarget) <= .85)
+        guideTarget else nearest
     // 音域用 MIDI 音符号比较;音域两端本身也是标准音(面板上就是从半音网格里选的)
     val clamped = midi.coerceIn(lowMidi, highMidi)
     return circuit.distanceForBeatHz(NoteNames.hzFromMidi(clamped))

@@ -10,16 +10,24 @@ android {
 
     defaultConfig {
         applicationId = "com.example.theremin"
+        manifestPlaceholders["appLabel"] = "@string/app_name"
         minSdk = 35
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 3
+        versionName = "1.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters.add("arm64-v8a") }
     }
 
     buildTypes {
+        debug {
+            // 不同机器的调试签名不一致。可选并装版本，保留头显中原有的应用和数据。
+            if (providers.gradleProperty("previewHall").isPresent) {
+                applicationIdSuffix = ".preview"
+                manifestPlaceholders["appLabel"] = "特雷门琴 · 预览"
+            }
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(

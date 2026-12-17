@@ -18,23 +18,18 @@ import kotlin.math.sqrt
 
 /**
  * 游戏跑道用的程序生成贴图(不依赖图片资源):
- *  - 跑道台面:远端淡出 + 两侧收暗 + 中央光带 + 细横线 + 一点颗粒,叠在深色玻璃上;
- *  - 音量面:柔和的横向渐变,边缘淡、中间亮;
+ *  - 跑道台面、拍线、延音尾迹和侧边刻纹；
  *  - 音符光晕条:横向中间亮、两端透明的柔边条(导轨、音符光晕用);
  *  - 径向光斑 / 星形爆闪 / 冲击环:打击闪光、光标柔光、扩散波纹;
  *  - 飘字与分数数字(白字 + 多层外发光)。
  *
  * 全部是 ARGB_8888 位图,alpha 直接进材质,配合 [com.pico.spatial.core.ecs.resource.BlendingMode]
- * 做半透明和叠加发光。贴图都是**对称**的(左右、上下不依赖朝向),这样盒子任意一面贴上去都不会出现
- * "图案倒过来"的问题 —— 只有飘字的字形是有方向的,单独处理(见 [feedbackBitmap])。
+ * 做半透明和叠加发光。贴图字形按正常阅读方向绘制。
  */
 internal object RunwayTextures {
 
-    /** 跑道台面:横向两侧淡出、纵向从远端渐亮到判定线,上面再叠细横线和颗粒。 */
+    /** 跑道台面:中央低对比度，两侧高亮。 */
     fun laneSurface(): TextureResource = TextureResource.create(laneSurfaceBitmap())
-
-    /** 音量面:柔和的横向渐变,边缘淡、中间亮一点。 */
-    fun volumeSheet(): TextureResource = TextureResource.create(volumeSheetBitmap())
 
     /** 柔边发光条:横向中间亮、两端透明,用来给导轨/音符做光晕。 */
     fun softBar(): TextureResource = TextureResource.create(softBarBitmap())
@@ -48,10 +43,7 @@ internal object RunwayTextures {
     /** 冲击环:一圈柔和的光环,用来做落在台面上的扩散波纹。 */
     fun rippleRing(): TextureResource = TextureResource.create(rippleRingBitmap())
 
-    /**
-     * 音符块的亮度贴图:中间亮、两端稍微收一点,再叠一道顶边高光。
-     * 只做亮度(白色不透明),颜色仍由材质的底色决定 —— 这样音符块不至于像一块纯色塑料。
-     */
+    /** 各音级共用的延音贴图。 */
     fun noteBar(): TextureResource = TextureResource.create(noteBarBitmap())
 
     /**
@@ -76,90 +68,229 @@ internal object RunwayTextures {
 
     // ───── 台面 ─────
 
+    /** 深胡桃木和旧金镶边沿用控制台配色。静态纹理只在搭台时生成。 */
     private fun laneSurfaceBitmap(): Bitmap {
-        val width = 512
-        val height = 1024
-        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        val pixels = IntArray(width * height)
-        for (y in 0 until height) {
-            // v = 0 在远端(淡出),1 在判定线(最亮)
-            val v = y.toFloat() / (height - 1)
-            val farFade = smoothStep(0.02f, 0.58f, v)
-            // 判定线后面一小段稍微收一点,免得整块台面一直亮到玩家脚下
-            val nearFade = 1f - smoothStep(0.92f, 1f, v) * 0.30f
-            // 每 64px 一道细横线:给跑道一点"刻度"感,方向无关,盒子转哪面都一样
-            val band = if (y % 64 < 2) 1f else 0f
-            val grain = ((hash01(y * 977 + 13) - 0.5f) * 0.06f)
-            for (x in 0 until width) {
-                val u = x.toFloat() / (width - 1)
-                val centered = abs(u - 0.5f) * 2f
-                val side = (1f - centered * centered).coerceIn(0f, 1f)
-                val sideFade = side.pow(0.62f)
-                // 中央一条淡淡的光带,引导视线沿跑道走
-                val corridor = exp(-((centered / 0.34f).pow(2f)))
-                val line = if (x < 3 || x > width - 4) 0.16f else 0f
-                // 基础亮度给够:判定线这一半是玩家真正在看的地方,不能是黑的
-                val alpha = (farFade * nearFade *
-                    (52f + 104f * sideFade * sideFade + 40f * corridor) +
-                    band * 30f * sideFade + line * 255f + grain * 90f)
-                    .toInt().coerceIn(0, 255)
-                // 远端偏青蓝,近端偏暖紫
-                val r = lerp(0.16f, 0.46f, v)
-                val g = lerp(0.36f, 0.32f, v)
-                val b = lerp(0.66f, 0.70f, v)
-                pixels[y * width + x] = argb(alpha, r, g, b)
+        val bmp = Bitmap.createBitmap(768, 1024, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        val wood = LinearGradient(0f, 0f, 768f, 0f, intArrayOf(
+            0xff1c100b.toInt(), 0xff5e3d26.toInt(), 0xff291b12.toInt(),
+            0xff291b12.toInt(), 0xff5e3d26.toInt(), 0xff1c100b.toInt()),
+            floatArrayOf(0f, .055f, .12f, .88f, .945f, 1f), Shader.TileMode.CLAMP)
+        p.shader = wood
+        c.drawPaint(p)
+        p.shader = null
+        val random = kotlin.random.Random(1920)
+        p.style = Paint.Style.STROKE
+        repeat(220) {
+            val x = random.nextFloat() * 76f
+            val offset = if (it % 2 == 0) x else 768f - x
+            val bend = random.nextFloat() * 30f - 15f
+            p.color = if (it % 3 == 0) 0x19ffcf87 else 0x290d0704
+            p.strokeWidth = random.nextFloat() * 2.7f + .6f
+            c.drawPath(android.graphics.Path().apply {
+                moveTo(offset, 0f)
+                cubicTo(offset + bend, 450f, offset - bend, 650f, offset, 1024f)
+            }, p)
+        }
+        // 中段如琴盒里的深色衬面，避开透视环境中复杂的纹理。
+        p.style = Paint.Style.FILL
+        p.shader = android.graphics.RadialGradient(384f, 438f, 570f,
+            intArrayOf(0xff362921.toInt(), 0xff211b16.toInt(), 0xff110e0c.toInt()),
+            floatArrayOf(0f,.62f,1f), Shader.TileMode.CLAMP)
+        c.drawRect(59f, 0f, 709f, 1024f, p)
+        p.shader = null
+        repeat(18_000) {
+            p.color = if (it % 2 == 0) 0x0bddbf8c else 0x18060201
+            p.strokeWidth = 1.5f
+            c.drawPoint(60f + random.nextFloat() * 648f, random.nextFloat() * 1024f, p)
+        }
+        val gilt = 0xffd5af6d.toInt()
+        for (i in 1..15) {
+            val y = 64f * i
+            p.color = if (i % 4 == 0) 0x42c9a35c else 0x16c9a35c
+            p.strokeWidth = if (i % 4 == 0) 2f else 1.5f
+            c.drawLine(68f, y, 700f, y, p)
+            if (i % 4 == 0) {
+                p.color = 0x75c9a35c
+                for (x in listOf(84f, 384f, 684f)) {
+                    c.save()
+                    c.rotate(45f, x, y)
+                    c.drawRect(x-3.5f, y-3.5f, x+3.5f, y+3.5f, p)
+                    c.restore()
+                }
             }
         }
-        bitmap.setPixels(pixels, 0, width, 0, 0, width, height)
-        return bitmap
+        for (side in 0..1) {
+            c.save()
+            if (side == 1) c.scale(-1f, 1f, 384f, 512f)
+            p.shader = LinearGradient(9f, 0f, 24f, 0f,
+                intArrayOf(0xff563619.toInt(), 0xffffdea0.toInt(), 0xffad8042.toInt(), 0xff5d3717.toInt()),
+                null, Shader.TileMode.CLAMP)
+            c.drawRect(9f, 0f, 24f, 1024f, p)
+            p.shader = null
+            p.color = gilt
+            c.drawRect(56f, 0f, 59f, 1024f, p)
+            p.color = 0x80c9a35c.toInt()
+            c.drawRect(65f, 0f, 67f, 1024f, p)
+            repeat(8) { i ->
+                val y = i*128f+64f
+                p.color = 0xffb3874b.toInt()
+                c.drawOval(38f, y-52f, 41f, y-16f, p)
+                c.drawOval(38f, y+16f, 41f, y+52f, p)
+                p.style = Paint.Style.STROKE
+                p.strokeWidth = 1.7f
+                c.drawPath(android.graphics.Path().apply {
+                    moveTo(40f,y-17f)
+                    quadTo(54f,y,40f,y+17f)
+                    quadTo(26f,y,40f,y-17f)
+                }, p)
+                p.style = Paint.Style.FILL
+                p.color = gilt
+                c.drawCircle(40f,y,2.6f,p)
+            }
+            c.restore()
+        }
+        return bmp
     }
 
-    // ───── 音符块 ─────
-
+    /** 延音沿用琴弦和琴桥的细线，中央保留音级色。 */
     private fun noteBarBitmap(): Bitmap {
-        val size = 64
-        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        val pixels = IntArray(size * size)
-        for (y in 0 until size) {
-            val v = y.toFloat() / (size - 1)
-            // 顶边一道很淡的高光,读起来像一块有厚度的亚克力条
-            val gloss = 0.92f + 0.08f * (1f - abs(v - 0.22f) * 3f).coerceIn(0f, 1f)
-            for (x in 0 until size) {
-                val u = x.toFloat() / (size - 1)
-                val centered = abs(u - 0.5f) * 2f
-                val body = 0.74f + 0.26f * (1f - centered * centered)
-                val l = (body * gloss).coerceIn(0f, 1f)
-                pixels[y * size + x] = argb(255, l, l, l)
-            }
-        }
-        bitmap.setPixels(pixels, 0, size, 0, 0, size, size)
-        return bitmap
+        val bmp = Bitmap.createBitmap(128, 256, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        val stops = intArrayOf(63, 242, 242, 105, 105, 150, 198, 150, 105, 105, 242, 242, 63)
+        p.shader = LinearGradient(0f, 0f, 128f, 0f, stops.map { Color.rgb(it,it,it) }.toIntArray(),
+            floatArrayOf(0f,.055f,.10f,.13f,.25f,.46f,.5f,.54f,.75f,.87f,.90f,.945f,1f),
+            Shader.TileMode.CLAMP)
+        c.drawPaint(p)
+        p.shader = null
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = 4f
+        p.color = 0xb0fff1cc.toInt()
+        c.drawPath(android.graphics.Path().apply {
+            moveTo(64f, 84f); lineTo(87f, 128f); lineTo(64f, 172f); lineTo(41f, 128f); close()
+        }, p)
+        return bmp
     }
 
-    // ───── 音量面 ─────
-
-    private fun volumeSheetBitmap(): Bitmap {
-        val size = 512
-        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        val pixels = IntArray(size * size)
-        for (y in 0 until size) {
-            val v = y.toFloat() / (size - 1)
-            for (x in 0 until size) {
-                val u = x.toFloat() / (size - 1)
-                val side = (1f - abs(u - 0.5f) * 2f).coerceIn(0f, 1f)
-                val along = (1f - abs(v - 0.5f) * 1.2f).coerceIn(0f, 1f)
-                // 一层很淡的竖向条纹:音量面升起来的时候能看出它在动
-                val stripe = if (x % 48 < 2) 0.10f else 0f
-                val alpha = ((side * along * (96f + 64f * side) + stripe * side) * 0.85f)
-                    .toInt().coerceIn(0, 255)
-                pixels[y * size + x] = argb(alpha, 0.55f, 0.86f, 0.98f)
-            }
+    /** 谱架的拱形木雕与黄铜里拉琴。留出完整透明轮廓，避免遮住剧院。 */
+    fun horizon(): TextureResource {
+        val bmp = Bitmap.createBitmap(1024, 320, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        val brass = LinearGradient(0f, 32f, 0f, 298f,
+            intArrayOf(0xff9f7039.toInt(), 0xfff1d19b.toInt(), 0xffb98b48.toInt(), 0xffedcb89.toInt(), 0xff815329.toInt()),
+            null, Shader.TileMode.CLAMP)
+        val panel = android.graphics.Path().apply {
+            moveTo(48f, 320f)
+            lineTo(48f, 243f)
+            cubicTo(66f, 205f, 86f, 195f, 148f, 195f)
+            cubicTo(328f, 195f, 321f, 162f, 372f, 144f)
+            cubicTo(415f, 5f, 609f, 5f, 652f, 144f)
+            cubicTo(703f, 162f, 696f, 195f, 876f, 195f)
+            cubicTo(938f, 195f, 958f, 205f, 976f, 243f)
+            lineTo(976f, 320f)
+            close()
         }
-        bitmap.setPixels(pixels, 0, size, 0, 0, size, size)
-        return bitmap
+        p.shader = LinearGradient(0f, 45f, 0f, 305f,
+            intArrayOf(0xff271810.toInt(), 0xff513320.toInt(), 0xff311e13.toInt(), 0xff190f0a.toInt()),
+            null, Shader.TileMode.CLAMP)
+        c.drawPath(panel, p)
+        p.shader = brass
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = 6f
+        c.drawPath(panel, p)
+        c.save()
+        c.scale(.975f, .946f, 512f, 315f)
+        p.strokeWidth = 2f
+        c.drawPath(panel, p)
+        c.restore()
+
+        p.shader = null
+        p.style = Paint.Style.FILL
+        p.color = 0xff211813.toInt()
+        c.drawCircle(512f, 177f, 116f, p)
+        p.shader = brass
+        p.style = Paint.Style.STROKE
+        for (radius in listOf(119f, 109f)) {
+            p.strokeWidth = if (radius == 119f) 5f else 2f
+            c.drawCircle(512f, 177f, radius, p)
+        }
+        p.strokeCap = Paint.Cap.ROUND
+        // 里拉琴弦与琴枕
+        p.strokeWidth = 3f
+        for (n in -3..3) c.drawLine(512f+n*9f,144f,512f+n*9f,224f,p)
+        p.strokeWidth = 7f
+        c.drawLine(457f,144f,567f,144f,p)
+        c.drawLine(478f,244f,546f,244f,p)
+        for (side in 0..1) {
+            c.save()
+            if (side == 1) c.scale(-1f,1f,512f,160f)
+            p.strokeWidth = 10f
+            c.drawPath(android.graphics.Path().apply {
+                moveTo(512f,228f)
+                cubicTo(445f,228f,432f,190f,452f,153f)
+                cubicTo(459f,138f,466f,121f,448f,113f)
+                cubicTo(479f,115f,478f,140f,471f,159f)
+                cubicTo(453f,201f,475f,225f,512f,228f)
+            },p)
+            p.strokeWidth = 4f
+            c.drawPath(android.graphics.Path().apply {
+                moveTo(99f,253f)
+                cubicTo(222f,253f,293f,250f,373f,198f)
+                cubicTo(355f,234f,300f,282f,261f,266f)
+                cubicTo(226f,253f,254f,218f,270f,238f)
+                quadTo(276f,248f,267f,249f)
+            },p)
+            p.strokeWidth = 2.5f
+            c.drawLine(104f,267f,222f,267f,p)
+            p.style = Paint.Style.FILL
+            for (i in 0..3) {
+                c.save()
+                c.translate(304f+i*24f, 277f-i*10f)
+                c.rotate(-30f-i*8f)
+                c.drawOval(-16f,-4f,16f,4f,p)
+                c.restore()
+            }
+            c.drawCircle(94f,253f,6f,p)
+            p.style = Paint.Style.STROKE
+            c.restore()
+        }
+        return TextureResource.create(bmp)
     }
 
-    // ───── 发光条 / 光斑 ─────
+    /** 分段的侧灯。贴图自带暗底和高光，随乐曲起伏时仍能看出厚度。 */
+    fun lightKey(): TextureResource {
+        val bmp = Bitmap.createBitmap(64, 128, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.shader = LinearGradient(0f, 0f, 0f, 128f,
+            intArrayOf(0xff686868.toInt(), Color.WHITE, 0xff797979.toInt(), 0xff373737.toInt(), 0xff191919.toInt()),
+            floatArrayOf(0f, .12f, .28f, .76f, 1f), Shader.TileMode.CLAMP)
+        c.drawPaint(p)
+        p.shader = null
+        p.color = 0x9f231610.toInt()
+        for (y in 28..124 step 20) c.drawRect(0f, y.toFloat(), 64f, y + 3f, p)
+        return TextureResource.create(bmp)
+    }
+
+    /** 拍点扫线。中央只有细线，跑道两侧各有一个加亮的尖端。 */
+    fun beatLine(): TextureResource {
+        val bmp = Bitmap.createBitmap(512, 64, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.shader = LinearGradient(0f, 0f, 0f, 64f,
+            intArrayOf(0x00000000, 0x38865f31, 0xaaf8d49c.toInt(), 0x38865f31, 0),
+            floatArrayOf(0f,.41f,.50f,.59f,1f), Shader.TileMode.CLAMP)
+        c.drawPaint(p)
+        p.shader = null
+        p.color = 0xffffe1a2.toInt()
+        p.strokeWidth = 6f
+        c.drawLine(0f, 32f, 38f, 32f, p)
+        c.drawLine(474f, 32f, 512f, 32f, p)
+        return TextureResource.create(bmp)
+    }
 
     private fun softBarBitmap(): Bitmap {
         val width = 128
@@ -303,14 +434,6 @@ internal object RunwayTextures {
 
     // ───── 工具 ─────
 
-    /** 便宜的确定性噪声:纹理里加一点颗粒,免得大片纯色看着像塑料。 */
-    private fun hash01(seed: Int): Float {
-        val h = seed * 374761393 + 668265263
-        var v = h.toLong() * 1274126177L
-        v = v xor (v shr 13)
-        return ((v and 0xFFFF).toFloat() / 65535f)
-    }
-
     private fun argb(alpha: Int, r: Float, g: Float, b: Float): Int {
         val a = alpha.coerceIn(0, 255)
         val ri = (r.coerceIn(0f, 1f) * 255f).toInt()
@@ -318,11 +441,4 @@ internal object RunwayTextures {
         val bi = (b.coerceIn(0f, 1f) * 255f).toInt()
         return (a shl 24) or (ri shl 16) or (gi shl 8) or bi
     }
-
-    private fun smoothStep(edge0: Float, edge1: Float, x: Float): Float {
-        val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
-        return t * t * (3f - 2f * t)
-    }
-
-    private fun lerp(a: Float, b: Float, t: Float): Float = a + (b - a) * t
 }

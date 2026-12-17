@@ -19,6 +19,7 @@ import com.example.theremin.engine.PitchControlMode
 import com.example.theremin.engine.ThereminEngine
 import com.example.theremin.game.GamePlayMode
 import com.example.theremin.engine.ThereminLayout
+import com.example.theremin.engine.VolumeAssist
 import com.example.theremin.engine.Vec3
 import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.ecs.SceneUpdateContext
@@ -38,6 +39,7 @@ import kotlin.math.acos
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sqrt
+import kotlin.math.roundToInt
 
 /**
  * 每帧逻辑:读取手部位置 → 算出到两根天线的距离 → 更新声音和画面 → 刷新面板遥测。
@@ -111,9 +113,11 @@ class ThereminSystem : System() {
         }
         time += context.deltaTime
 
-        engine.circuit.softeningM = ThereminSession.softening.value.toDouble()
-        engine.circuit.lowBeatHz = NoteNames.hzFromMidi(ThereminSession.lowMidi.value)
-        engine.circuit.topBeatHz = NoteNames.hzFromMidi(ThereminSession.highMidi.value)
+        val guide = ThereminSession.guide.value.takeIf { ThereminSession.stageOpen.value }
+        val intro = guide?.simplified == true
+        engine.circuit.softeningM = if (intro) .15 else ThereminSession.softening.value.toDouble()
+        engine.circuit.lowBeatHz = NoteNames.hzFromMidi(if (intro) FirstLesson.LOW else ThereminSession.lowMidi.value)
+        engine.circuit.topBeatHz = NoteNames.hzFromMidi(if (intro) FirstLesson.HIGH else ThereminSession.highMidi.value)
         engine.synth.brightness = ThereminSession.brightness.value.toDouble()
         engine.synth.timbre = ThereminSession.timbre.value
         engine.synth.muted = ThereminSession.muted.value || !ThereminSession.powerOn.value
@@ -123,6 +127,10 @@ class ThereminSystem : System() {
         val sharedRefs = ThereminSession.refs
         val refs = if (play && playRefs?.root != null) playRefs else sharedRefs ?: return
         val root = refs.root ?: return
+        if (play) refs.hall?.let { hall ->
+            val visible = !ThereminSession.mrMode.value
+            if (hall.selfEnabled != visible) hall.enabled = visible
+        }
 
         // 演奏时隐藏共享空间里的那台,避免出现两台琴
         val sharedRoot = sharedRefs?.root
@@ -143,15 +151,25 @@ class ThereminSystem : System() {
         // 乐器加宽只发生在演奏的那台琴上(共享空间那台按保存的宽度建好就不再动)。
         // 游戏模式里默认不抓桌、不捏边加宽:桌子在游戏中途被挪动或拉宽会打乱目标环和手感;
         // 游戏面板进"调整模式"时放开,和自由演奏完全一样,退出调整模式就重新锁死。
-        val gameLocked = ThereminSession.gameMode.value && !ThereminSession.gameAdjusting.value
+        val gameLocked = ThereminSession.runwayActive && !ThereminSession.gameAdjusting.value
         engine.stretch = refs.stretch
         // 音高控制方式(真实距离 / 桌面 X 轴 / 桌面 Y 轴):只改测哪一段距离,不影响音域和音量
-        engine.pitchControlMode = ThereminSession.pitchControlMode.value
+        engine.pitchControlMode = when {
+            intro -> PitchControlMode.X_AXIS
+            guide != null -> PitchControlMode.REAL_DISTANCE
+            else -> ThereminSession.pitchControlMode.value
+        }
         // 音高吸附:打开后发声音高吸到最近的半音(标准音高),只改"距离 → 发声"这一步
-        engine.pitchSnap = ThereminSession.pitchSnap.value
+        val view = ThereminSession.view.value
+        val lesson = when {
+            guide != null -> guide.practice
+            play && !ThereminSession.gameMode.value && view == PlayView.LESSON -> ThereminSession.lesson.value
+            else -> null
+        }
+        engine.pitchSnap = lesson != null || (guide == null && ThereminSession.pitchSnap.value)
         // 游戏"简单演奏":音高用跑道上的映射;音量仍然由左手在音量环上方的高度决定
-        engine.pitchOverrideHz = ThereminSession.gamePitchOverrideHz
-        engine.pitchGateOverride = ThereminSession.gamePitchGate
+        engine.pitchOverrideHz = if (gameLocked) ThereminSession.gamePitchOverrideHz else null
+        engine.pitchGateOverride = if (gameLocked) ThereminSession.gamePitchGate else null
 
         val real = data?.let { realHands(root, it) }
 
@@ -166,6 +184,10 @@ class ThereminSystem : System() {
         }
         val stretchingNow = if (play && !gameLocked && !switchHolding) updateStretch(refs, data) else endStretch(refs)
 
+        if (play || !ThereminSession.demoEnabled.value) {
+            demoSongId = null
+            if (ThereminSession.demoIndex.value != -1) ThereminSession.demoIndex.value = -1
+        }
         val hands = when {
             // 捏着琴边调宽、或正在拨开关的时候,手不在演奏:不出声,也不显示手部标记
             stretchingNow || switchHolding -> null
@@ -173,9 +195,32 @@ class ThereminSystem : System() {
             !play && ThereminSession.demoEnabled.value -> demoHands(time, engine, refs.stretch)
             else -> null
         }
-        engine.updateHands(hands?.first, hands?.second)
+        val assistedGain = when {
+            !play || refs !== playRefs || !ThereminSession.autoVolume -> null
+            gameLocked -> ThereminSession.gameAssistGain
+            lesson?.liftAgain == true -> 0.0
+            else -> VolumeAssist.GAIN
+        }
+        engine.updateHands(hands?.first, hands?.second, assistedGain, guide?.practice?.target)
         engine.setSounding(hands != null)
         pushScope(engine)
+        if (play && refs === playRefs && !ThereminSession.gameMode.value) {
+            refs.scopePanel?.let { panel ->
+                val show = guide == null && view == PlayView.SCOPE
+                if (panel.selfEnabled != show) panel.enabled = show
+            }
+            guide?.observe(context.deltaTime, engine.effectiveGain >= .17 && !engine.synth.muted &&
+                engine.pitchDistanceM <= engine.circuit.pitchFarM)
+            if (lesson != null) {
+                val hz = engine.soundingBeatHz
+                val midi = if (hz.isFinite() && hz > MIN_SCOPE_HZ && engine.pitchDistanceM <= engine.circuit.pitchFarM)
+                    NoteNames.midiFromHz(hz).roundToInt() else null
+                val ready = if (engine.autoVolume) engine.assistReady else hands?.second != null && engine.volumeActive
+                lesson.update(context.deltaTime, midi, engine.effectiveGain.toFloat(),
+                    hands?.first != null && ready && !engine.synth.muted, assisted = engine.autoVolume)
+            }
+            refs.lessonMarkers?.update(engine, lesson?.target, lesson != null)
+        }
 
         if (play && data != null && !gameLocked && !stretchingNow && !switchHolding) updateGrab(refs, data)
         // 共享空间里演示只出声:虚拟手的标记和测距线不放,免得挡面板
@@ -200,13 +245,7 @@ class ThereminSystem : System() {
         val hz = engine.soundingBeatHz
         val sounding = hz.isFinite() && hz > MIN_SCOPE_HZ && distance <= circuit.pitchFarM
         val midi = if (sounding) NoteNames.midiFromHz(hz).toFloat() else Float.NaN
-        // 左手不在音量环上方时音量环不工作,面板上的音量柱按 0 画
-        val gain = if (engine.volumeActive && engine.volumeDistanceM.isFinite()) {
-            circuit.volumeGain(engine.volumeDistanceM.toDouble())
-        } else {
-            0.0
-        }
-        engine.scope.pushPitch(midi, gain.toFloat())
+        engine.scope.pushPitch(midi, engine.effectiveGain.toFloat())
     }
 
     /** 读取手部追踪的全部关节并换算到特雷门琴本地坐标。两只手都不在场时返回 null。 */
@@ -217,7 +256,8 @@ class ThereminSystem : System() {
     }
 
     private fun toSkeleton(root: Entity, pose: HandPose?): HandSkeleton? {
-        if (pose == null) return null
+        // 未追踪时 SDK 可能给出世界原点。先过滤，变到桌面坐标后它就不再是零了。
+        if (pose == null || globalPalm(pose) == null) return null
         val points = jointMap(pose) { position ->
             val p = root.convertPositionFrom(position, null)
             Vec3(p.x, p.y, p.z)
@@ -232,7 +272,7 @@ class ThereminSystem : System() {
         val points = HashMap<Joint, Vec3>(Joint.entries.size)
         for (joint in pose.handJoints) {
             val position = joint.position
-            if (!position.isFinite()) continue
+            if (!position.isFinite() || position == Vector3.ZERO) continue
             val id = runCatching { Joint.valueOf(joint.index.name) }.getOrNull() ?: continue
             points[id] = convert(position)
         }
@@ -274,6 +314,8 @@ class ThereminSystem : System() {
             low to high
         }
         performance.update(song, demoLow, demoHigh)
+        val index = if (performance.playable) song.indexAt(t) else -1
+        if (ThereminSession.demoIndex.value != index) ThereminSession.demoIndex.value = index
         // 虚拟手放在"离音高天线 distance 米"的地方,音才准。放在哪一根轴上要跟着音高控制方式走:
         // 真实距离 / X 轴 → 往左让开 distance;Y 轴(桌面前后)→ 往演奏者这边让开 distance。
         val distance = performance.pitchDistanceAt(t)
@@ -498,8 +540,8 @@ class ThereminSystem : System() {
         // 参与音高的那一段测距线的终点:真实距离时就是手的最近点,轴模式时是它在测量轴上的投影
         val pitchFoot = if (pitchPoint != null) engine.pitchFootPoint else null
         // 左手不在音量环上方时标记照样显示(看得出偏到哪了),但测距连线收起来
-        val volumePoint = if (showHands) engine.volumeHandPoint?.takeIf { inHandRange(it) } else null
-        val volumeLineEnd = if (showHands && engine.volumeActive) {
+        val volumePoint = if (showHands && !engine.autoVolume) engine.volumeHandPoint?.takeIf { inHandRange(it) } else null
+        val volumeLineEnd = if (showHands && !engine.autoVolume && engine.volumeActive) {
             engine.volumeHandPoint?.takeIf { inHandRange(it) }
         } else {
             null
@@ -548,8 +590,8 @@ class ThereminSystem : System() {
         val foot = if (showHands) engine.pitchFootPoint else null
         val inRange = hand != null && foot != null && inHandRange(hand)
         // 简单演奏时音高已经不看距离了,标尺会误导,整排收起
-        val simplePlay = ThereminSession.gameMode.value &&
-            ThereminSession.gamePlayMode.value == GamePlayMode.SIMPLE
+        val simplePlay = ThereminSession.rhythmLesson || (ThereminSession.gameMode.value &&
+            ThereminSession.gamePlayMode.value == GamePlayMode.SIMPLE)
         if (!ThereminSession.pitchRuler.value || simplePlay || !inRange) {
             if (ruler.visible > 0) ruler.hide()
             ruler.lineKey = Long.MIN_VALUE
@@ -568,14 +610,16 @@ class ThereminSystem : System() {
         }
 
         // 音域或线性度变了才重算刻度:位置要重新反解,刻度的长短也可能变
-        val key = rulerKey(engine.circuit)
+        val intro = ThereminSession.guide.value?.simplified == true
+        val low = if (intro) FirstLesson.LOW else ThereminSession.lowMidi.value
+        val high = if (intro) FirstLesson.HIGH else ThereminSession.highMidi.value
+        val key = rulerKey(engine.circuit, low, high)
         if (key != ruler.marksKey) {
             ruler.marksKey = key
             ruler.applyMarks(
                 PitchRuler.marks(
                     engine.circuit,
-                    ThereminSession.lowMidi.value,
-                    ThereminSession.highMidi.value,
+                    low, high,
                 ),
             )
         }
@@ -593,8 +637,8 @@ class ThereminSystem : System() {
     }
 
     /** 刻度只跟音域和线性度有关;它们没变就不用重新反解距离。 */
-    private fun rulerKey(circuit: ThereminCircuit): Long {
-        var hash = (ThereminSession.lowMidi.value * 1000L + ThereminSession.highMidi.value)
+    private fun rulerKey(circuit: ThereminCircuit, low: Int, high: Int): Long {
+        var hash = low * 1000L + high
         hash = hash * 31 + (circuit.softeningM * 1000.0).toLong()
         return hash
     }
@@ -705,7 +749,7 @@ class ThereminSystem : System() {
                     source,
                     ThereminSession.timbre.value.name,
                     ThereminSession.powerOn.value,
-                    ThereminSession.pitchSnap.value,
+                    engine.pitchSnap,
                     telemetry.beatHz,
                     rawBeat,
                     telemetry.volumeGain,

@@ -118,13 +118,13 @@ internal fun consoleValueStyle(): TextStyle =
 /** 小标签 / 说明。 */
 @Composable
 internal fun consoleCaptionStyle(): TextStyle =
-    PicoTheme.typography.bodySmall.copy(letterSpacing = 0.2.sp)
+    PicoTheme.typography.bodySmall.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.2.sp)
 
 /**
  * 把面板内容的 density 整体放大 [scale] 倍。
  *
  * 面板自身的像素尺寸也按同样倍数放大(见 `HUD_WIDTH_DP` / `HUD_HEIGHT_DP`),所以内容仍然按
- * 600×480 的逻辑 dp 排版,但每个 dp / sp 在真机上占的物理尺寸变大,字和按钮一起变大。
+ * 600×520 的逻辑 dp 排版,但每个 dp / sp 在真机上占的物理尺寸变大,字和按钮一起变大。
  * 和 `graphicsLayer` 拉伸不同,这里是重新按更大字号排版和渲染,不会变糊。
  */
 @Composable
@@ -255,62 +255,6 @@ internal fun ConsolePanel(
     }
 }
 
-/** 所有大写小标题的公共样式:宽字距 + 黄铜色,像机器面板上刻的字。 */
-@Composable
-internal fun Eyebrow(
-    text: String,
-    modifier: Modifier = Modifier,
-    color: Color = ConsoleColor.brass.copy(alpha = 0.82f),
-) {
-    Text(
-        text = text,
-        modifier = modifier,
-        style = PicoTheme.typography.labelSmall.copy(
-            letterSpacing = 2.2.sp,
-            fontWeight = FontWeight.SemiBold,
-        ),
-        color = color,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-    )
-}
-
-/** 面板顶部:左侧一根黄铜竖线 + 眉题 + 大标题,右侧放状态。 */
-@Composable
-internal fun ConsoleHeader(
-    eyebrow: String,
-    title: String,
-    modifier: Modifier = Modifier,
-    titleStyle: TextStyle? = null,
-    trailing: (@Composable () -> Unit)? = null,
-) {
-    Row(
-        modifier = modifier.fillMaxWidth().height(56.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .width(3.dp)
-                .height(34.dp)
-                .clip(RoundedCornerShape(2.dp))
-                .background(Brush.verticalGradient(listOf(ConsoleColor.brassBright, ConsoleColor.brass.copy(alpha = 0.1f)))),
-        )
-        Spacer(Modifier.width(14.dp))
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
-            Eyebrow(eyebrow)
-            Spacer(Modifier.height(3.dp))
-            Text(
-                text = title,
-                style = titleStyle ?: consoleTitleStyle(),
-                color = ConsoleColor.ivory,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        trailing?.invoke()
-    }
-}
-
 /** 会呼吸的状态灯:亮的时候亮度在 0.4 和 1 之间来回,像真的指示灯。 */
 @Composable
 internal fun Lamp(on: Boolean, diameter: Dp = 9.dp, color: Color = ConsoleColor.lamp) {
@@ -363,7 +307,7 @@ internal fun Hairline(modifier: Modifier = Modifier) {
     ) {
         Box(
             modifier = Modifier.weight(1f).height(1.dp).background(
-                Brush.horizontalGradient(listOf(Color.Transparent, ConsoleColor.brass.copy(alpha = 0.36f))),
+                Brush.horizontalGradient(listOf(Color.Transparent, ConsoleColor.brass.copy(alpha = 0.48f))),
             ),
         )
         Canvas(Modifier.padding(horizontal = 8.dp).size(5.dp)) {
@@ -371,50 +315,14 @@ internal fun Hairline(modifier: Modifier = Modifier) {
         }
         Box(
             modifier = Modifier.weight(1f).height(1.dp).background(
-                Brush.horizontalGradient(listOf(ConsoleColor.brass.copy(alpha = 0.36f), Color.Transparent)),
+                Brush.horizontalGradient(listOf(ConsoleColor.brass.copy(alpha = 0.48f), Color.Transparent)),
             ),
         )
     }
 }
 
-/** 一块读数格:上面小标签、下面数值。 */
-@Composable
-internal fun MetricTile(
-    label: String,
-    value: String,
-    modifier: Modifier = Modifier,
-) {
-    val shape = RoundedCornerShape(CONSOLE_TILE_RADIUS)
-    Column(
-        modifier = modifier
-            .clip(shape)
-            .background(Brush.verticalGradient(listOf(ConsoleColor.surfaceRaised, ConsoleColor.surface)))
-            .border(1.dp, Color.White.copy(alpha = 0.05f), shape)
-            // 竖直内边距压到 6dp:读数格 48dp 高时两行字(12sp 标签 + 14sp 数值)刚好居中放下,
-            // 共享设置页加「吸附」开关后就是把这两行读数各压了 4dp 腾出来的位置。
-            .padding(horizontal = 14.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Text(
-            text = label,
-            style = PicoTheme.typography.labelSmall.copy(letterSpacing = 0.6.sp),
-            color = ConsoleColor.muted,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Spacer(Modifier.height(2.dp))
-        Text(
-            text = value,
-            style = consoleValueStyle(),
-            color = ConsoleColor.ivory,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
 /** 图标:全部用几条线画,不引入图标库,缩放和颜色都好控制。 */
-internal enum class GlyphKind { Play, ChevronRight, ChevronDown, ChevronLeft, Sliders, Power, Note }
+internal enum class GlyphKind { Play, ChevronRight, ChevronDown, ChevronLeft, Sliders, Power, Note, Book, Runway, Lyre }
 
 @Composable
 internal fun Glyph(
@@ -469,12 +377,75 @@ internal fun Glyph(
                 )
                 drawLine(color, Offset(w * 0.5f, h * 0.12f), Offset(w * 0.5f, h * 0.48f), s, StrokeCap.Round)
             }
+            GlyphKind.Book -> {
+                for (dir in listOf(-1f, 1f)) {
+                    fun x(v: Float) = w * (.5f + dir * v)
+                    val page = Path().apply {
+                        moveTo(x(0f), h * .26f)
+                        quadraticTo(x(.18f), h * .12f, x(.43f), h * .16f)
+                        lineTo(x(.43f), h * .77f)
+                        quadraticTo(x(.18f), h * .73f, x(0f), h * .87f)
+                        close()
+                    }
+                    drawPath(page, color, style = Stroke(s))
+                }
+            }
+            GlyphKind.Runway -> {
+                for (dir in listOf(-1f, 1f)) {
+                    drawLine(color, Offset(w * (.5f + dir * .22f), .13f * h),
+                        Offset(w * (.5f + dir * .44f), .87f * h), s, StrokeCap.Round)
+                }
+                drawLine(color, Offset(.12f * w, .7f * h), Offset(.88f * w, .7f * h), s)
+                drawCircle(color, .1f * w, Offset(.38f * w, .52f * h))
+                drawCircle(color, .075f * w, Offset(.6f * w, .26f * h))
+            }
+            GlyphKind.Lyre -> {
+                for (dir in listOf(-1f, 1f)) {
+                    fun x(v: Float) = w * (.5f + dir * v)
+                    val arm = Path().apply {
+                        moveTo(x(.29f), .12f * h)
+                        cubicTo(x(.22f), .28f * h, x(.47f), .38f * h, x(.37f), .6f * h)
+                        quadraticTo(x(.32f), .77f * h, x(0f), .8f * h)
+                    }
+                    drawPath(arm, color, style = Stroke(1.45f * s))
+                    drawCircle(color, s * 1.1f, Offset(x(.29f), .12f * h))
+                }
+                for (i in -2..2) {
+                    val x = w * (.5f + i * .087f)
+                    drawLine(color, Offset(x, .27f * h), Offset(x, .77f * h), .57f * s)
+                }
+                drawLine(color, Offset(w * .22f, h * .28f), Offset(w * .78f, h * .28f), s)
+                drawLine(color, Offset(w * .32f, h * .9f), Offset(w * .68f, h * .9f), s * 1.3f, StrokeCap.Round)
+            }
             GlyphKind.Note -> {
                 drawLine(color, Offset(w * 0.36f, h * 0.22f), Offset(w * 0.36f, h * 0.72f), s, StrokeCap.Round)
                 drawLine(color, Offset(w * 0.36f, h * 0.22f), Offset(w * 0.8f, h * 0.14f), s, StrokeCap.Round)
                 drawCircle(color, radius = w * 0.16f, center = Offset(w * 0.28f, h * 0.74f))
             }
         }
+    }
+}
+
+/** 设置与选曲都在左侧返回，当前上下文放在右侧。 */
+@Composable
+internal fun ConsolePageHeader(
+    title: String,
+    onBack: () -> Unit,
+    backLabel: String = "返回",
+    trailing: @Composable () -> Unit,
+) {
+    Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
+        ClickableSurface(onClick = onBack, modifier = Modifier.width(if (backLabel.length > 2) 112.dp else 88.dp).height(48.dp)) {
+            Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically) {
+                Glyph(GlyphKind.ChevronLeft, Modifier.size(14.dp), color = ConsoleColor.brass)
+                Spacer(Modifier.width(8.dp))
+                Text(backLabel, color = ConsoleColor.ivory, style = consoleSectionStyle())
+            }
+        }
+        Spacer(Modifier.width(16.dp))
+        Text(title, style = consoleTitleStyle(), color = ConsoleColor.ivory, maxLines = 1)
+        Spacer(Modifier.weight(1f))
+        trailing()
     }
 }
 
@@ -500,14 +471,7 @@ internal fun ClickableSurface(
     )
 }
 
-/**
- * 并排三选一里的一格(音高控制方式用)。
- *
- * 选中的那一格是实心黄铜 + 近黑字,没选的是和下拉框一样的"挖进去的读数格",
- * 一眼能看出当前是哪个、另外两个也能直接点 —— 比下拉框少一次点开、也不用 SegmentControl
- * (那个控件在真机上会让整块附件面板不显示,见 AGENTS.md)。
- * 每格两行:上面是选项名,下面一行小字说明它量的是哪段距离。
- */
+/** 选中态只用细铜线和浅色底，保留实心黄铜给主操作。 */
 @Composable
 internal fun ChoiceChip(
     label: String,
@@ -522,7 +486,7 @@ internal fun ChoiceChip(
             .clip(shape)
             .background(
                 if (selected) {
-                    Brush.verticalGradient(listOf(ConsoleColor.brassBright, ConsoleColor.brass))
+                    Brush.verticalGradient(listOf(ConsoleColor.brass.copy(alpha = .20f), ConsoleColor.brass.copy(alpha = .10f)))
                 } else {
                     Brush.verticalGradient(listOf(ConsoleColor.surfaceRaised, ConsoleColor.surface))
                 },
@@ -538,15 +502,17 @@ internal fun ChoiceChip(
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             Text(
                 text = label,
-                style = PicoTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.3.sp),
-                color = if (selected) ConsoleColor.onBrass else ConsoleColor.ivory,
+                style = PicoTheme.typography.titleSmall.copy(fontSize = 17.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.3.sp),
+                color = if (selected) ConsoleColor.brassBright else ConsoleColor.dim,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
-            Text(
+            if (hint.isNotBlank()) Text(
                 text = hint,
-                style = PicoTheme.typography.labelSmall.copy(fontSize = 9.sp, letterSpacing = 0.1.sp),
-                color = if (selected) ConsoleColor.onBrass.copy(alpha = 0.72f) else ConsoleColor.muted,
+                style = consoleCaptionStyle(),
+                color = if (selected) ConsoleColor.brassBright else ConsoleColor.muted,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }

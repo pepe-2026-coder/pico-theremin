@@ -138,6 +138,7 @@ fun HomeVolume() {
             ThereminSession.refs = null
             ThereminSession.handTrackingProvider = null
             ThereminSession.gameMode.value = false
+            ThereminSession.changeGuide(null)
             ThereminSession.gameCommand = null
             ThereminSession.gameHud.value = null
             ThereminSession.gameMarkers = null

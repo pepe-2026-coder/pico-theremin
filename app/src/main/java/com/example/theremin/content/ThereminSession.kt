@@ -10,6 +10,7 @@ import com.example.theremin.engine.PitchControlMode
 import com.example.theremin.engine.Telemetry
 import com.example.theremin.game.GameCommand
 import com.example.theremin.game.GameDifficulty
+import com.example.theremin.game.GameSpeed
 import com.example.theremin.game.GameHud
 import com.example.theremin.game.GamePlayMode
 import com.example.theremin.engine.ThereminEngine
@@ -103,6 +104,27 @@ object ThereminSession {
 
     /** 游戏难度;准备页改的就是它,下一局按它重建。 */
     val gameDifficulty = mutableStateOf(GameDifficulty.DEFAULT)
+    val gameSpeed = mutableStateOf(GameSpeed.NORMAL)
+    val singleHand = mutableStateOf(false)
+    internal val guide = mutableStateOf<FirstLesson?>(null)
+    internal val rhythmLesson get() = guide.value?.rhythm == true
+    internal val runwayActive get() = gameMode.value || rhythmLesson
+    internal val autoVolume get() = guide.value?.singleHand ?: singleHand.value
+    internal var gameAssistGain = 0.0
+
+    internal fun changeGuide(next: FirstLesson?) {
+        guide.value = next
+        gameCommand = null
+        gameHud.value = null
+        gamePitchOverrideHz = null
+        gamePitchGate = null
+        gameAssistGain = 0.0
+    }
+
+    internal fun setSingleHand(enabled: Boolean) {
+        singleHand.value = enabled
+        PlayPlacement.saveSession()
+    }
 
     /**
      * 游戏的演奏模式:真实演奏(音高按到手到天线的距离)或简单演奏(右手在跑道哪一格就是哪个音)。
@@ -173,5 +195,35 @@ object ThereminSession {
     /** 面板上的"重新申请权限"入口。 */
     fun requestHandTrackingPermission() {
         handTrackingRetry.value++
+    }
+
+    const val SCORE_WINDOW_ID = "ThereminScore"
+    val demoIndex = mutableStateOf(-1)
+    val mrMode = mutableStateOf(true)
+    val hallFailed = mutableStateOf(false)
+    val view = mutableStateOf(PlayView.LESSON)
+    val lesson = mutableStateOf<Practice?>(null)
+
+    fun selectSong(id: String) {
+        if (songId.value == id) return
+        demoIndex.value = -1
+        songId.value = id
+        PlayPlacement.saveSession()
+    }
+
+    fun setDemo(enabled: Boolean) {
+        demoEnabled.value = enabled
+        if (!enabled) demoIndex.value = -1
+        PlayPlacement.saveSession()
+    }
+
+    fun prepareLesson() {
+        val song = SongLibrary.select(songs.value, songId.value)
+        lesson.value = song?.let { Practice.prepare(it, lowMidi.value, highMidi.value) }
+    }
+
+    fun selectView(next: PlayView) {
+        view.value = next
+        PlayPlacement.saveSession()
     }
 }

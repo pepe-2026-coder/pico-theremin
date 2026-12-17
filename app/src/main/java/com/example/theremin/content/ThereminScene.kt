@@ -38,6 +38,9 @@ class ThereminSceneRefs {
     var base: Entity? = null
     var tableTopMaterial: PhysicallyBasedMaterial? = null
     var hud: Entity? = null
+    internal var lessonMarkers: GameMarkers? = null
+    internal var hall: Entity? = null
+    internal var scopePanel: Entity? = null
 
     var rightMarker: Entity? = null
     var leftMarker: Entity? = null
@@ -497,6 +500,7 @@ suspend fun buildThereminRig(
         }
         // 挂上场景之后才显示(Stage 的面板会被提前组合出来,之前一直是藏着的)
         entity.enabled = true
+        if (panel.id == ThereminSession.SCOPE_PANEL_ID) refs.scopePanel = entity
         refs.hud = entity
     }
 }

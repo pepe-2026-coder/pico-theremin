@@ -3,8 +3,6 @@ package com.example.theremin.content
 import android.graphics.Paint
 import android.graphics.Typeface
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -16,7 +14,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -37,7 +34,6 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.theremin.audio.NoteNames
@@ -58,18 +54,18 @@ private const val REFRESH_MS = 33L
 
 /** 轨迹区与波形区的高度。 */
 private val WAVE_HEIGHT = 84.dp
-private val VOLUME_COLUMN_WIDTH = 20.dp
+private val VOLUME_COLUMN_WIDTH = 32.dp
 
 /** 轨迹里的内边距(px 以外的值在 Canvas 里按 dp 换算)。 */
 private val TRACE_PAD_LEFT = 12.dp
 private val TRACE_PAD_RIGHT = 40.dp
 private val TRACE_PAD_TOP = 12.dp
-private val TRACE_PAD_BOTTOM = 18.dp
+private val TRACE_PAD_BOTTOM = 24.dp
 
 /**
  * 演奏时正前方那块面板:
  *  - 上面是音高轨迹:横轴是流动的时间,竖轴是音高(按当前音域铺满),
- *    音域里每个自然音(白键 C D E F G A B)画一条参考线并标注音名,八度 C 更亮;
+ *    自然音用淡线标注，八度 C 更亮，只有间距充足才展开所有音名。
  *    音域拉得很宽、每行放不下时退化成只标 C(见 [PitchAxis]);
  *  - 左边一条音量柱,颜色从黄铜渐变到指示灯绿;
  *  - 下面一小条是示波器,画最近一小段波形。
@@ -107,63 +103,23 @@ fun ScopePanel() {
         else -> "待命"
     }
     val cents = note?.let { String.format(Locale.US, "%+d¢", it.cents) } ?: ""
-    val hint = PlayHints.gestureHint(tracking, telemetry, powerOn = powerOn, trackingGranted = granted)
-    val caption = when {
-        !powerOn -> "POWER OFF · 捏一下前面板拨杆"
-        hasPitch -> "${
-            String.format(Locale.US, "%.1f Hz", NoteNames.hzFromMidi(pitch.toDouble()))
-        } · 音量 ${if (volumeInRange) String.format(Locale.US, "%.0f%%", gain * 100f) else "—"}"
-        // 没发声时这行只报追踪状态,操作提示交给轨迹中央那一行,不重复说同一件事
-        else -> "手部追踪 · ${PlayHints.trackingLabel(tracking)}"
+    val hint = when {
+        !powerOn -> "捏一下琴身的电源拨杆"
+        PlayHints.trackingBroken(tracking, granted, true) -> "请检查手部追踪权限"
+        telemetry?.pitchInRange != true -> "右手靠近竖天线"
+        ThereminSession.singleHand.value -> "右手抬到琴身上方"
+        else -> "左手抬到音量环上方"
     }
 
     InstrumentTheme {
         ConsolePanel(horizontal = SCOPE_PADDING_H, top = SCOPE_PADDING_TOP, bottom = SCOPE_PADDING_BOTTOM) {
-            ConsoleHeader(
-                eyebrow = "SIGNAL MONITOR",
-                title = "音高轨迹",
-                titleStyle = PicoTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-                trailing = {
-                    Column(horizontalAlignment = Alignment.End) {
-                        Row(verticalAlignment = Alignment.Bottom) {
-                            Text(
-                                text = noteName,
-                                style = PicoTheme.typography.displaySmall.copy(
-                                    fontSize = 28.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 0.sp,
-                                ),
-                                color = when {
-                                    !powerOn -> ConsoleColor.muted
-                                    hasPitch -> ConsoleColor.ivory
-                                    else -> ConsoleColor.faint
-                                },
-                                maxLines = 1,
-                            )
-                            if (cents.isNotEmpty()) {
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    text = cents,
-                                    style = PicoTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                    color = if (note != null && kotlin.math.abs(note.cents) <= 10) {
-                                        ConsoleColor.lamp
-                                    } else {
-                                        ConsoleColor.brassBright
-                                    },
-                                    maxLines = 1,
-                                )
-                            }
-                        }
-                        Text(
-                            text = caption,
-                            style = consoleCaptionStyle(),
-                            color = if (!powerOn) ConsoleColor.danger.copy(alpha = 0.85f) else ConsoleColor.muted,
-                            maxLines = 1,
-                        )
-                    }
-                },
-            )
-
+            PanelTitle("音高轨迹") {
+                if (hasPitch) {
+                    Text(noteName, style = consoleTitleStyle(), color = ConsoleColor.ivory)
+                    Spacer(Modifier.width(12.dp))
+                    Text(cents, style = PicoTheme.typography.titleMedium, color = ConsoleColor.brassBright)
+                }
+            }
             Spacer(Modifier.height(12.dp))
 
             Row(modifier = Modifier.fillMaxWidth().weight(1f)) {
@@ -179,11 +135,11 @@ fun ScopePanel() {
                         // 空态只留这一处,文案按"权限/追踪 → 手的位置"分档(和演奏面板同一套判断)
                         Text(
                             text = hint,
-                            style = consoleCaptionStyle(),
+                            style = PicoTheme.typography.titleLarge,
                             color = if (PlayHints.trackingBroken(tracking, granted, inFullSpace = true) || !powerOn) {
                                 ConsoleColor.danger.copy(alpha = 0.85f)
                             } else {
-                                ConsoleColor.muted
+                                ConsoleColor.ivory
                             },
                             modifier = Modifier.align(Alignment.Center).padding(horizontal = 24.dp),
                             maxLines = 2,
@@ -193,7 +149,7 @@ fun ScopePanel() {
             }
 
             Spacer(Modifier.height(10.dp))
-            WaveStrip(Modifier.fillMaxWidth().height(WAVE_HEIGHT), frame)
+            WaveStrip(Modifier.fillMaxWidth().height(WAVE_HEIGHT), frame?.takeIf { hasPitch })
         }
     }
 }
@@ -204,7 +160,7 @@ private fun VolumeColumn(modifier: Modifier, gain: Float) {
     Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
             text = "音量",
-            style = PicoTheme.typography.labelSmall.copy(fontSize = 9.sp, letterSpacing = 0.2.sp),
+            style = PicoTheme.typography.labelSmall.copy(fontSize = 12.sp, letterSpacing = 0.2.sp),
             color = ConsoleColor.muted,
             maxLines = 1,
         )
@@ -248,7 +204,7 @@ private fun VolumeColumn(modifier: Modifier, gain: Float) {
 }
 
 /**
- * 音高轨迹:竖轴按当前音域铺满,音域里每个自然音(白键)画一条参考线并标注音名。
+ * 音高轨迹:竖轴按当前音域铺满，音域里每个自然音画一条参考线。
  * 每个八度的 C 线更亮、标签更醒目,方便数八度;半音不画线,免得 48 个半音糊成一片。
  * 音域太宽、每行放不下时由 [PitchAxis] 自动退化成只标 C。
  */
@@ -300,21 +256,16 @@ private fun PitchTrace(
         }
 
         val span = (highMidi - lowMidi).coerceAtLeast(1).toFloat()
-        // 竖轴音名刻度:默认音域 C2–C6(48 个半音)会标出全部 29 个自然音;
-        // 音域拉到最宽时每行不足 10.5dp,自动退化成只标 C(见 PitchAxis)。
+        // B 和 C 等相邻白键只隔一个半音，按最短间距留白。
         val naturalCount = PitchAxis.naturalTicks(lowMidi, highMidi).size
-        val rowHeightDp = if (naturalCount > 0) (plotH / density) / naturalCount else 0f
+        val rowHeightDp = (plotH / density) / naturalCount.coerceAtLeast(1)
         val ticks = PitchAxis.ticks(lowMidi, highMidi, rowHeightDp)
-        val labelSizeSp = when {
-            rowHeightDp >= 15f -> 10f
-            rowHeightDp >= 12.5f -> 9f
-            else -> 8f
-        }
+        val showAllLabels = plotH / span >= 16.sp.toPx()
         axisPaint.textAlign = Paint.Align.LEFT
         for (tick in ticks) {
             val y = bottom - plotH * (tick.midi - lowMidi) / span
             // 八度 C 的字号再大一号,和其余自然音拉开层次
-            axisPaint.textSize = (labelSizeSp + if (tick.octaveMark) 1f else 0f).sp.toPx()
+            axisPaint.textSize = if (tick.octaveMark) 14.sp.toPx() else 12.sp.toPx()
             if (tick.octaveMark) {
                 // 八度线:黄铜色、稍粗,数八度看它
                 drawLine(
@@ -332,6 +283,7 @@ private fun PitchTrace(
                     strokeWidth = 1f,
                 )
             }
+            if (!tick.octaveMark && !showAllLabels) continue
             axisPaint.color = if (tick.octaveMark) {
                 ConsoleColor.brassBright.copy(alpha = 0.95f).toArgb()
             } else {
@@ -346,7 +298,7 @@ private fun PitchTrace(
         }
 
         axisPaint.color = ConsoleColor.faint.copy(alpha = 0.9f).toArgb()
-        axisPaint.textSize = 9.sp.toPx()
+        axisPaint.textSize = 12.sp.toPx()
         drawContext.canvas.nativeCanvas.drawText("−5 s", left, size.height - 5.dp.toPx(), axisPaint)
         axisPaint.textAlign = Paint.Align.RIGHT
         drawContext.canvas.nativeCanvas.drawText("现在", right, size.height - 5.dp.toPx(), axisPaint)
@@ -400,7 +352,6 @@ private fun PitchTrace(
 @Composable
 private fun WaveStrip(modifier: Modifier, frame: ScopeTrace.Snapshot?) {
     val data = frame
-    val hasWave = data != null && data.waveCount >= 2
     // 连续静音时波形是一条平线,不要用亮绿色假装有信号
     val silent = if (data == null || data.waveCount < 2) {
         true
@@ -462,28 +413,6 @@ private fun WaveStrip(modifier: Modifier, frame: ScopeTrace.Snapshot?) {
                 }
                 previous = point
             }
-        }
-        Text(
-            text = "WAVEFORM",
-            style = PicoTheme.typography.labelSmall.copy(letterSpacing = 2.sp, fontSize = 9.sp),
-            color = ConsoleColor.brass.copy(alpha = 0.66f),
-            modifier = Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 9.dp),
-            maxLines = 1,
-        )
-        when {
-            !hasWave -> Text(
-                text = "无音频信号",
-                style = consoleCaptionStyle(),
-                color = ConsoleColor.muted,
-                modifier = Modifier.align(Alignment.Center),
-            )
-            silent -> Text(
-                text = "静音",
-                style = PicoTheme.typography.labelSmall.copy(letterSpacing = 1.6.sp, fontSize = 9.sp),
-                color = ConsoleColor.muted,
-                modifier = Modifier.align(Alignment.TopEnd).padding(end = 12.dp, top = 9.dp),
-                maxLines = 1,
-            )
         }
     }
 }

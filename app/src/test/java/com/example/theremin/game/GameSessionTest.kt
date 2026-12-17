@@ -66,6 +66,7 @@ class GameSessionTest {
         assertEquals(0, summary.miss)
         assertEquals(8, summary.maxCombo)
         assertEquals("S", summary.rank)
+        assertEquals(0, summary.pitchMiss + summary.volumeMiss + summary.trackingMiss)
         // 连击加成:1.05 + 1.10 + … + 1.40 = 9.8,即 980 分
         assertEquals(980, summary.score)
         assertTrue(summary.meanAbsCents < 5f)
@@ -266,6 +267,9 @@ class GameSessionTest {
         assertNotNull(summary)
         assertEquals(8, summary!!.miss)
         assertEquals(MissReason.VOLUME, session.missReasonOf(0))
+        assertEquals(8, summary.volumeMiss)
+        assertTrue(summary.practiceHint().contains("左手"))
+        assertTrue(summary.practiceHint(singleHand = true).contains("右手"))
     }
 
     @Test
@@ -298,6 +302,16 @@ class GameSessionTest {
         assertEquals(GameRating.MISS, last!!.rating)
         assertEquals(0, last.scoreGain)
         assertEquals(MissReason.NO_HAND, last.missReason)
+    }
+
+    @Test
+    fun assistedHintsOnlyAskForTheRightHand() {
+        val summary = GameSession.Summary(
+            score = 0, maxCombo = 0, perfect = 0, good = 0, miss = 7, noteCount = 7,
+            meanAbsCents = Float.NaN, hitRatio = 0f, rank = "C", pitchMiss = 0, volumeMiss = 0, trackingMiss = 7,
+        )
+        assertTrue(summary.practiceHint(singleHand = true).contains("右手"))
+        assertTrue(summary.practiceHint().contains("双手"))
     }
 
     private companion object {

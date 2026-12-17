@@ -9,6 +9,7 @@ import com.example.theremin.audio.PitchRange
 import com.example.theremin.engine.PitchControlMode
 import com.example.theremin.engine.ThereminLayout
 import com.example.theremin.game.GameDifficulty
+import com.example.theremin.game.GameSpeed
 import com.example.theremin.game.GamePlayMode
 import com.pico.spatial.core.math.EulerAngles
 import com.pico.spatial.core.math.Quat
@@ -228,7 +229,14 @@ object PlayPlacement {
      */
     fun restoreSession() {
         val p = prefs() ?: return
-        // 虚拟剧院那一版留下的开关:功能已经删了,顺手把旧值清掉
+        // 新剧院单独存偏好，避免原先的四面台用户未经选择就进入全包围场景。
+        ThereminSession.mrMode.value = p.getBoolean("mrMode", !p.getBoolean("moonHall", false))
+        ThereminSession.singleHand.value = p.getBoolean("singleHand", false)
+        ThereminSession.gameSpeed.value = GameSpeed.entries.firstOrNull { it.name == p.getString("gameSpeed", null) }
+            ?: GameSpeed.NORMAL
+        ThereminSession.reduceJuice.value = p.getBoolean("reduceJuice", false)
+        ThereminSession.view.value = PlayView.entries.firstOrNull { it.name == p.getString("playView", null) }
+            ?: PlayView.LESSON
         if (p.contains(KEY_VIRTUAL_ENVIRONMENT_OBSOLETE)) {
             p.edit().remove(KEY_VIRTUAL_ENVIRONMENT_OBSOLETE).apply()
         }
@@ -260,6 +268,12 @@ object PlayPlacement {
      */
     fun saveSession() {
         prefs()?.edit()
+            ?.putBoolean("mrMode", ThereminSession.mrMode.value)
+            ?.remove("moonHall")
+            ?.putBoolean("singleHand", ThereminSession.singleHand.value)
+            ?.putString("gameSpeed", ThereminSession.gameSpeed.value.name)
+            ?.putBoolean("reduceJuice", ThereminSession.reduceJuice.value)
+            ?.putString("playView", ThereminSession.view.value.name)
             ?.putInt(KEY_LOW_MIDI, ThereminSession.lowMidi.value)
             ?.putInt(KEY_HIGH_MIDI, ThereminSession.highMidi.value)
             ?.putFloat(KEY_SOFTENING, ThereminSession.softening.value)
@@ -277,6 +291,15 @@ object PlayPlacement {
         val transform = root?.components[TransformComponent::class.java] ?: return
         val position = transform.position
         save(TablePose(position.x, position.y, position.z, yawRadians(transform.quaternion)))
+    }
+
+    /** 只比较同一首曲子、同一难度和演奏方式的成绩。 */
+    fun bestScore(songId: String, difficulty: GameDifficulty, mode: GamePlayMode, score: Int = 0): Int {
+        val key = ThereminSession.gameSpeed.value.recordKey(songId, difficulty, mode, ThereminSession.singleHand.value)
+        val prefs = prefs() ?: return score
+        val previous = prefs.getInt(key, 0)
+        if (score > previous) prefs.edit().putInt(key, score).apply()
+        return maxOf(previous, score)
     }
 
     private fun prefs(): SharedPreferences? =

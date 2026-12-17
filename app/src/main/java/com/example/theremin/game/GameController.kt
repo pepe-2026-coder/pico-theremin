@@ -22,6 +22,9 @@ class GameController {
     var difficulty: GameDifficulty = GameDifficulty.DEFAULT
         private set
 
+    var speed = GameSpeed.NORMAL
+        private set
+
     var lowMidi: Int = 36
         private set
 
@@ -62,15 +65,16 @@ class GameController {
      * 同步曲目 / 音域:曲目或音域变了才重建一局。
      * 演奏中(倒计时/演奏)不重建,免得把正在进行的这局打断。
      */
-    fun refresh(song: Song?, songTitle: String, lowMidi: Int, highMidi: Int) {
-        val sameSong = this.song === song
+    fun refresh(song: Song?, songTitle: String, lowMidi: Int, highMidi: Int, speed: GameSpeed = GameSpeed.NORMAL) {
+        if (phase == GameSession.Phase.COUNTDOWN || phase == GameSession.Phase.PLAYING) return
+        val sameSong = this.song === song && this.speed == speed
+        this.speed = speed
         val sameRange = this.lowMidi == lowMidi && this.highMidi == highMidi
         this.song = song
         this.songTitle = songTitle
         this.lowMidi = lowMidi
         this.highMidi = highMidi
         if (sameSong && sameRange && session != null) return
-        if (phase == GameSession.Phase.COUNTDOWN || phase == GameSession.Phase.PLAYING) return
         rebuild()
     }
 
@@ -122,13 +126,14 @@ class GameController {
         when (command) {
             GameCommand.Start -> session?.start(time)
             GameCommand.Restart -> session?.restart(time)
+            GameCommand.Prepare -> if (phase == GameSession.Phase.FINISHED) rebuild()
             GameCommand.Exit -> exitRequested = true
             is GameCommand.SetDifficulty -> setDifficulty(command.difficulty)
         }
     }
 
     private fun rebuild() {
-        session = song?.let { GameSession.prepare(it, lowMidi, highMidi, difficulty) }
+        session = song?.let { GameSession.prepare(speed.score(it), lowMidi, highMidi, difficulty) }
         playable = session != null
     }
 }

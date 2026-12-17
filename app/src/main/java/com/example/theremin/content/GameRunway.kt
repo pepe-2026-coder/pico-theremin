@@ -7,6 +7,7 @@ import com.example.theremin.game.GameLaneFrame
 import com.example.theremin.game.GameRating
 import com.example.theremin.game.GameSession
 import com.example.theremin.game.MissReason
+import com.example.theremin.game.RunwayMotion
 import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.ecs.ModelEntity
 import com.pico.spatial.core.ecs.PointLightComponent
@@ -41,10 +42,10 @@ private const val RUNWAY_JUDGE_Z_M = -0.115f
 private const val RUNWAY_JUDGE_Y_M = 0.18f
 
 /** 跑道从判定线向远处抬起的角度。 */
-private const val RUNWAY_TILT_DEGREES = 22f
+private const val RUNWAY_TILT_DEGREES = 25f
 
 /** 判定线到远端的长度(米)。 */
-private const val RUNWAY_LENGTH_M = 0.55f
+private const val RUNWAY_LENGTH_M = 0.78f
 
 /** 音符池大小:2.4 秒预瞄 + 余量,一首曲子里同时最多十来个音。 */
 private const val NOTE_POOL = 24
@@ -58,22 +59,19 @@ private const val IMPACT_POOL = 5
 /** 判定线横扫光效池:同时最多几道。 */
 private const val SLASH_POOL = 3
 
-/** 音符块厚度(米)、最短长度、光柱粗细。 */
+/** 音符尾迹厚度和初始长度（米）。 */
 private const val BAR_THICKNESS_M = 0.005f
 private const val BAR_MIN_LENGTH_M = 0.02f
-private const val STEM_WIDTH_M = 0.0022f
 
 /** 手部光标、目标闸门的尺寸。 */
 private const val CURSOR_SIZE_M = 0.014f
 private const val GATE_RING_SCALE = 0.019f
 
-/** 音量面厚度(米)。 */
-private const val VOLUME_SHEET_THICKNESS_M = 0.0015f
 
 /** 飘字:字高(米)、生命周期(秒)、上浮高度(米)。 */
-private const val FEEDBACK_HEIGHT_M = 0.085f
-private const val FEEDBACK_LIFE_S = 0.85f
-private const val FEEDBACK_RISE_M = 0.15f
+private const val FEEDBACK_HEIGHT_M = 0.048f
+private const val FEEDBACK_LIFE_S = 0.62f
+private const val FEEDBACK_RISE_M = 0.103f
 
 /** 打击特效生命周期(秒):环和波纹比闪光长,闪光只留一个瞬间。 */
 private const val IMPACT_LIFE_S = 0.42f
@@ -92,8 +90,8 @@ private const val SPARK_BASE_SIZE_M = 0.0072f
 /** 分数飘字:池大小 / 每条最多几个字 / 生命周期 / 字高。 */
 private const val SCORE_POP_POOL = 2
 private const val SCORE_GLYPHS_PER_POP = 5
-private const val SCORE_POP_LIFE_S = 0.72f
-private const val SCORE_GLYPH_HEIGHT_M = 0.032f
+private const val SCORE_POP_LIFE_S = 0.57f
+private const val SCORE_GLYPH_HEIGHT_M = 0.026f
 
 /** 目标闸门被击中时的缩放回弹时长(秒)。 */
 private const val GATE_POP_SECONDS = 0.22f
@@ -102,7 +100,8 @@ private const val GATE_POP_SECONDS = 0.22f
 private const val MOTE_COUNT = 12
 
 /** 台面上向判定线流动的"能量带"条数:让静止的跑道也一直在动。 */
-private const val ENERGY_FLOW_COUNT = 3
+private const val ENERGY_FLOW_COUNT = 10
+private const val SPECTRUM_BANDS = 15
 
 /** 起跑扫光 / 连击里程碑扫光的时长(秒)。 */
 private const val SWEEP_LIFE_S = 0.55f
@@ -123,16 +122,12 @@ private const val HIT_LIGHT_MILESTONE_PEAK = 2200f
 private const val HIT_LIGHT_RADIUS_M = 0.45f
 private const val HIT_LIGHT_DECAY_PER_S = 5.2f
 
-private val SURFACE_COLOR = Color4(0.055f, 0.075f, 0.16f, 1f)
-private val RAIL_GLOW_COLOR = Color4(0.34f, 0.24f, 0.11f, 1f)
-private val RAIL_COLOR = Color4(0.85f, 0.58f, 0.24f, 1f)
-private val FAR_COLOR = Color4(0.38f, 0.66f, 0.88f, 1f)
-private val JUDGE_COLOR = Color4(0.86f, 0.62f, 0.26f, 1f)
-private val GRID_COLOR = Color4(0.42f, 0.40f, 0.36f, 1f)
-private val SHEET_COLOR = Color4(0.55f, 0.86f, 0.98f, 1f)
-private val SHEET_RIM_COLOR = Color4(0.45f, 0.92f, 1.0f, 1f)
-private val STEM_COLOR = Color4(0.30f, 0.58f, 0.76f, 1f)
-private val TIP_COLOR = Color4(0.95f, 0.98f, 1.0f, 1f)
+// 对应控制台的黄铜、象牙和暖胡桃木。彩色仅用于辨认音级与判定。
+private val RAIL_GLOW_COLOR = Color4(.46f, .24f, .07f, 1f)
+private val RAIL_COLOR = Color4(.76f, .50f, .21f, 1f)
+private val FAR_COLOR = Color4(.84f, .56f, .25f, 1f)
+private val JUDGE_COLOR = Color4(.96f, .77f, .42f, 1f)
+private val GRID_COLOR = Color4(.68f, .52f, .31f, 1f)
 private val SPARK_COLOR = Color4(1.0f, 0.86f, 0.48f, 1f)
 private val SPARK_WHITE_COLOR = Color4(1.0f, 0.98f, 0.90f, 1f)
 private val CURSOR_IDLE_COLOR = Color4(0.95f, 0.93f, 0.86f, 1f)
@@ -142,10 +137,10 @@ private val CURSOR_BAD_COLOR = Color4(1.0f, 0.52f, 0.42f, 1f)
 private val FEEDBACK_PERFECT_COLOR = Color4(0.50f, 1.0f, 0.60f, 1f)
 private val FEEDBACK_GOOD_COLOR = Color4(1.0f, 0.85f, 0.45f, 1f)
 private val FEEDBACK_MISS_COLOR = Color4(1.0f, 0.48f, 0.40f, 1f)
-private val FEEDBACK_VOLUME_COLOR = Color4(0.55f, 0.88f, 1.0f, 1f)
+private val FEEDBACK_VOLUME_COLOR = Color4(1f, .78f, .45f, 1f)
 private val MILESTONE_COLOR = Color4(0.72f, 1.0f, 0.86f, 1f)
-private val MOTE_COLOR = Color4(0.34f, 0.44f, 0.62f, 1f)
-private val ENERGY_COLOR = Color4(0.36f, 0.62f, 0.95f, 1f)
+private val MOTE_COLOR = Color4(.69f, .49f, .28f, 1f)
+private val ENERGY_COLOR = Color4(.95f, .79f, .55f, 1f)
 private val WHITE = Color4(1f, 1f, 1f, 1f)
 
 /** 音符滚动速度(米/秒):[GameLaneFrame.LOOKAHEAD_SECONDS] 秒正好走完整条跑道。 */
@@ -175,15 +170,11 @@ internal enum class FeedbackKind(val text: String, val tint: Color4) {
 /**
  * 游戏模式的 3D 斜音符跑道。
  *
- * 几何按"琴身平面向演奏者方向延长"摆:判定线贴着琴的前沿,跑道面朝演奏者抬起来,
+ * 判定线贴着琴的外侧边缘，跑道向远处延伸并抬高。
  * 横轴 = 右手在演奏区域的横向位置(左低右高,右端贴着音高天线),纵深 = 时间。
  *
- * 视觉上做成一整块半透明发光的斜台面:
- *  - 跑道面:纵向渐变 + 细横线 + 颗粒 + 两侧淡出的半透明贴图,远端融入背景;
- *  - 两条导轨、判定线、远端封边都是叠加发光的亮条;
- *  - 八度参考线是暗一些的细分隔;
- *  - 每个音符块悬浮在跑道面上方,高度由谱面力度决定;下方一根光柱标出高度;
- *  - 左手音量面从跑道面升起,够到音符块高度才算击中;
+ * 深色底板隔开背景，灯带沿侧边起伏，横向扫线跟随谱面节拍。
+ * 切面音头下方的投影标出横向位置。局部波峰的高度跟随左手，音头的高度取自谱面力度。
  *  - 击中时判定线闪一下、扩散光环 + 星形爆闪 + 台面波纹 + 火花 + 动态点光,
  *    并飘出"完美 / 良好 / 失误 / 音量不足";每 10 连击放一次整条跑道的扫光。
  *
@@ -263,14 +254,12 @@ class GameRunway {
     private var sweep: ModelEntity? = null
     private var sweepMaterial: UnlitMaterial? = null
 
-    private var sheet: ModelEntity? = null
-    private var sheetMaterial: UnlitMaterial? = null
-    private var sheetRimLeft: ModelEntity? = null
-    private var sheetRimRight: ModelEntity? = null
-    private var sheetRimFar: ModelEntity? = null
-    private var sheetRimNear: ModelEntity? = null
-    private var sheetRimMaterial: UnlitMaterial? = null
-    private var sheetSideMaterial: UnlitMaterial? = null
+    internal var horizon: ModelEntity? = null
+    internal val waves = ArrayList<ModelEntity>(4)
+    internal val spectrum = ArrayList<ModelEntity>(SPECTRUM_BANDS * 2)
+    internal var waveMaterial: UnlitMaterial? = null
+    private var waveLevel = 0f
+    private var waveX = 0f
 
     private var gateBar: ModelEntity? = null
     private var gateRing: ModelEntity? = null
@@ -381,26 +370,6 @@ class GameRunway {
         railGlowRight = right
     }
 
-    internal fun setSheet(
-        sheet: ModelEntity,
-        sheetMaterial: UnlitMaterial,
-        rimLeft: ModelEntity,
-        rimRight: ModelEntity,
-        rimFar: ModelEntity,
-        rimNear: ModelEntity,
-        rimMaterial: UnlitMaterial,
-        sideMaterial: UnlitMaterial,
-    ) {
-        this.sheet = sheet
-        this.sheetMaterial = sheetMaterial
-        sheetRimLeft = rimLeft
-        sheetRimRight = rimRight
-        sheetRimFar = rimFar
-        sheetRimNear = rimNear
-        sheetRimMaterial = rimMaterial
-        sheetSideMaterial = sideMaterial
-    }
-
     internal fun setGate(bar: ModelEntity, ring: ModelEntity, barMaterial: UnlitMaterial, ringMaterial: UnlitMaterial) {
         gateBar = bar
         gateRing = ring
@@ -424,7 +393,7 @@ class GameRunway {
         cursorLockMaterial = lockMaterial
     }
 
-    /** 每帧更新:跑道宽度、八度参考线、音符、音量面、目标闸门、光标、打击特效和飘字。 */
+    /** 每帧更新:跑道宽度、八度参考线、音符、音量波峰、目标闸门、光标、打击特效和飘字。 */
     fun update(frame: GameLaneFrame, deltaSeconds: Float) {
         val lane = laneRoot ?: return
         time += deltaSeconds
@@ -439,12 +408,12 @@ class GameRunway {
 
         // 先放这一帧新判出来的音,再更新所有特效:同一帧里就能看到闪光/飘字
         for (hit in frame.hits) {
-            onHit(hit, frame)
+            onHit(hit)
         }
 
         updateGrid(frame)
-        updateNotes(frame, deltaSeconds)
-        updateVolumeSheet(frame, playing)
+        if (playing) updateNotes(frame)
+        updateVolumeWave(frame, playing, deltaSeconds)
         updateGate(frame, playing)
         updateCursor(frame, playing)
         updateImpacts(deltaSeconds)
@@ -455,11 +424,11 @@ class GameRunway {
         updateJudge(deltaSeconds)
         updateSweep(deltaSeconds)
         updateMotes(playing)
-        updateEnergyFlows(playing)
+        updateEnergyFlows(frame, playing)
         updateLandingGlow(playing)
         updateHitLight(deltaSeconds)
 
-        lane.enabled = true
+        if (!lane.selfEnabled) lane.enabled = true
         if (!playing) {
             // 准备 / 结算页:只有跑道面和导轨留作舞台背景
             for (note in notes) note.hide()
@@ -468,18 +437,14 @@ class GameRunway {
             cursorBar?.let { if (it.enabled) it.enabled = false }
             cursorGlow?.let { if (it.enabled) it.enabled = false }
             cursorLock?.let { if (it.enabled) it.enabled = false }
-            sheet?.let { if (it.enabled) it.enabled = false }
-            sheetRimLeft?.let { if (it.enabled) it.enabled = false }
-            sheetRimRight?.let { if (it.enabled) it.enabled = false }
-            sheetRimFar?.let { if (it.enabled) it.enabled = false }
-            sheetRimNear?.let { if (it.enabled) it.enabled = false }
             for (mote in motes) if (mote.enabled) mote.enabled = false
             for (flow in energyFlows) if (flow.enabled) flow.enabled = false
         }
     }
 
-    /** 藏掉音符、音量面、闸门、光标和特效(跑道面和判定线留着)。 */
+    /** 离开节拍练习时将整个跑道收起。下次 update 会重新启用。 */
     fun hide() {
+        laneRoot?.enabled = false
         for (note in notes) note.hide()
         for (impact in impacts) impact.hide()
         for (feedback in feedbacks) feedback.hide()
@@ -500,41 +465,45 @@ class GameRunway {
         hitLight?.let { if (it.enabled) it.enabled = false }
         judgeFlash?.let { if (it.enabled) it.enabled = false }
         sweep?.let { if (it.enabled) it.enabled = false }
-        surfaceGradientMaterial?.setBaseColor(WHITE)
+        surfaceGradientMaterial?.setBaseColor(tint(WHITE, 0f))
         gateBar?.let { if (it.enabled) it.enabled = false }
         gateRing?.let { if (it.enabled) it.enabled = false }
         cursorBar?.let { if (it.enabled) it.enabled = false }
         cursorGlow?.let { if (it.enabled) it.enabled = false }
         cursorLock?.let { if (it.enabled) it.enabled = false }
-        sheet?.let { if (it.enabled) it.enabled = false }
-        sheetRimLeft?.let { if (it.enabled) it.enabled = false }
-        sheetRimRight?.let { if (it.enabled) it.enabled = false }
-        sheetRimFar?.let { if (it.enabled) it.enabled = false }
-        sheetRimNear?.let { if (it.enabled) it.enabled = false }
+        clearWave()
     }
+
+    // 首尾各留一段镶边。音头、波峰、手位和判定共用相同的视觉坐标，手部测距不变。
+    private val musicWidth: Float get() = widthM * .84f
 
     private fun xFor(position: Float): Float =
-        -widthM / 2f + widthM * position.coerceIn(0f, 1f)
+        musicWidth * (position.coerceIn(0f, 1f) - .5f)
 
     private fun barWidthFor(frame: GameLaneFrame): Float {
-        val columnWidth = widthM / max(frame.laneSpanSemitones, 1)
-        return min(columnWidth * 0.62f, 0.055f).coerceAtLeast(0.008f)
+        val columnWidth = musicWidth / max(frame.laneSpanSemitones, 1)
+        return (columnWidth * .96f).coerceIn(.022f, .056f)
     }
 
-    /** 宽度变了:跑道面、导轨、判定线、远端封边、音量面、音量面镶边按新宽度重摆。 */
+    /** 宽度变了:跑道面、导轨、判定线、远端封边、波峰按新宽度重摆。 */
     private fun layout(width: Float) {
         val half = width / 2f
+        horizon?.components?.get(TransformComponent::class.java)?.apply {
+            setPosition(Vector3(0f, .067f, -RUNWAY_LENGTH_M - .042f))
+            setScaleVector(Vector3(width * 1.13f, width * .353f, .001f))
+            setQuaternion(Quat(Vector3(1f, 0f, 0f), -TILT_RADIANS))
+        }
         surface?.components?.get(TransformComponent::class.java)?.apply {
             setPosition(Vector3(0f, -0.002f, -RUNWAY_LENGTH_M / 2f))
             setScaleVector(Vector3(width, 0.004f, RUNWAY_LENGTH_M))
         }
         railLeft?.components?.get(TransformComponent::class.java)?.apply {
             setPosition(Vector3(-half + 0.003f, 0.0015f, -RUNWAY_LENGTH_M / 2f))
-            setScaleVector(Vector3(0.006f, 0.006f, RUNWAY_LENGTH_M))
+            setScaleVector(Vector3(0.004f, 0.004f, RUNWAY_LENGTH_M))
         }
         railRight?.components?.get(TransformComponent::class.java)?.apply {
             setPosition(Vector3(half - 0.003f, 0.0015f, -RUNWAY_LENGTH_M / 2f))
-            setScaleVector(Vector3(0.006f, 0.006f, RUNWAY_LENGTH_M))
+            setScaleVector(Vector3(0.004f, 0.004f, RUNWAY_LENGTH_M))
         }
         farBar?.components?.get(TransformComponent::class.java)?.apply {
             setPosition(Vector3(0f, 0.002f, -RUNWAY_LENGTH_M))
@@ -542,7 +511,7 @@ class GameRunway {
         }
         judgeBar?.components?.get(TransformComponent::class.java)?.apply {
             setPosition(Vector3(0f, 0.006f, -0.004f))
-            setScaleVector(Vector3(width + 0.02f, 0.008f, 0.014f))
+            setScaleVector(Vector3(width + 0.02f, 0.003f, 0.004f))
         }
         judgeGlow?.components?.get(TransformComponent::class.java)?.apply {
             setPosition(Vector3(0f, 0.007f, -0.02f))
@@ -563,25 +532,6 @@ class GameRunway {
         railGlowRight?.components?.get(TransformComponent::class.java)?.apply {
             setPosition(Vector3(half - 0.003f, 0.0012f, -RUNWAY_LENGTH_M / 2f))
             setScaleVector(Vector3(0.030f, 0.003f, RUNWAY_LENGTH_M))
-        }
-        sheet?.components?.get(TransformComponent::class.java)?.apply {
-            setScaleVector(Vector3(width, VOLUME_SHEET_THICKNESS_M, RUNWAY_LENGTH_M))
-        }
-        sheetRimLeft?.components?.get(TransformComponent::class.java)?.apply {
-            setPosition(Vector3(-half + 0.0025f, 0f, -RUNWAY_LENGTH_M / 2f))
-            setScaleVector(Vector3(0.004f, 0.004f, RUNWAY_LENGTH_M))
-        }
-        sheetRimRight?.components?.get(TransformComponent::class.java)?.apply {
-            setPosition(Vector3(half - 0.0025f, 0f, -RUNWAY_LENGTH_M / 2f))
-            setScaleVector(Vector3(0.004f, 0.004f, RUNWAY_LENGTH_M))
-        }
-        sheetRimFar?.components?.get(TransformComponent::class.java)?.apply {
-            setPosition(Vector3(0f, 0f, -RUNWAY_LENGTH_M))
-            setScaleVector(Vector3(width, 0.004f, 0.005f))
-        }
-        sheetRimNear?.components?.get(TransformComponent::class.java)?.apply {
-            setPosition(Vector3(0f, 0f, 0f))
-            setScaleVector(Vector3(width, 0.004f, 0.005f))
         }
     }
 
@@ -632,141 +582,96 @@ class GameRunway {
         }
     }
 
-    private fun updateNotes(frame: GameLaneFrame, deltaSeconds: Float) {
+    private fun updateNotes(frame: GameLaneFrame) {
         var used = 0
         val barWidth = barWidthFor(frame)
-        val activePosition = frame.activePosition
         for (note in frame.notes) {
             if (used >= notes.size) break
-            // 判定线在局部 z = 0;远端是 -z,音符从远处滑到判定线
-            val zStart = -(note.startSeconds - frame.songTime) * RUNWAY_SPEED_MPS
-            val zEnd = zStart - note.durationSeconds * RUNWAY_SPEED_MPS
-            if (zStart > 0.06f) continue
-            if (zStart < -(RUNWAY_LENGTH_M + 0.02f)) continue
-            if (zEnd < -(RUNWAY_LENGTH_M + 0.15f)) continue
-            val visual = notes[used]
-            used++
-            // 超出远端的那一截裁掉(盒子不会自己被裁),只画跑道范围内的部分
-            val visualStart = zStart.coerceAtMost(0.02f)
-            val visualEnd = zEnd.coerceAtLeast(-RUNWAY_LENGTH_M)
-            if (visualStart <= visualEnd) continue
-            val centerZ = (visualStart + visualEnd) / 2f
-            val length = (visualStart - visualEnd).coerceAtLeast(BAR_MIN_LENGTH_M)
-            val height = GameDynamics.heightM(note.requiredVolume)
+            val span = RunwayMotion.visibleSpan(note.startSeconds, note.durationSeconds, frame.songTime) ?: continue
+            val visual = notes[used++]
             val x = xFor(note.position)
-            val color = PITCH_CLASS_COLORS[note.pitchClass]
-            val isActive = activePosition != null && abs(note.position - activePosition) < 1e-4f
-            // 命中瞬间:音符块刷白、撑大一下(0.18 秒内收回去),读起来像"被敲碎了"
-            visual.viewPosition = note.position
-            val flash = visual.flash
-            val barColor = if (flash > 0f) mix(color, WHITE, flash) else color
-            visual.bar.enabled = true
-            visual.barMaterial.setBaseColor(barColor)
+            val headZ = -span.head * RUNWAY_SPEED_MPS
+            val available = (span.tail - span.head) * RUNWAY_SPEED_MPS
+            val active = span.head == 0f
+            val hold = if (active && !reduceJuice) .5f + .5f * sin(time * 9f) else 0f
+            val height = GameDynamics.heightM(note.requiredVolume)
+            val color = mix(PITCH_CLASS_COLORS[note.pitchClass], Color4(.87f, .68f, .46f, 1f), .14f)
+            val flare = if (active) .18f + hold * .10f else .02f
+            val light = mix(color, WHITE, flare)
+            val size = barWidth * (if (active) 1.16f + hold * .07f else 1f)
+            val headLength = min(.046f, size * .84f)
+            // 同音相连时保留断口。音头抵达后驻留，尾迹随剩余时值收短。
+            val length = (available - .033f).coerceAtLeast(.001f)
+            val centerZ = headZ - length * .5f
+            visual.bar.enabled = length > headLength * .48f
+            visual.barMaterial.setBaseColor(tint(light, 1.10f))
             visual.bar.components[TransformComponent::class.java]?.apply {
-                setPosition(Vector3(x, height + BAR_THICKNESS_M / 2f, centerZ))
-                val pop = 1f + 0.65f * flash
-                setScaleVector(Vector3(barWidth * pop, BAR_THICKNESS_M * (1f + 1.2f * flash), length))
-            }
-            val haloBase = if (flash > 0f) {
-                Color4(
-                    mix(color.red * 0.50f, 1.2f, flash),
-                    mix(color.green * 0.50f, 1.2f, flash),
-                    mix(color.blue * 0.50f, 1.2f, flash),
-                    1f,
-                )
-            } else {
-                Color4(color.red * 0.50f, color.green * 0.50f, color.blue * 0.50f, 1f)
+                setPosition(Vector3(x, height + .002f, centerZ))
+                setScaleVector(Vector3(barWidth * .49f, BAR_THICKNESS_M, length))
             }
             visual.halo.enabled = true
-            visual.haloMaterial.setBaseColor(haloBase)
+            visual.haloMaterial.setBaseColor(tint(color, if (active) .82f else .55f))
             visual.halo.components[TransformComponent::class.java]?.apply {
-                setPosition(Vector3(x, height + BAR_THICKNESS_M / 2f, centerZ))
-                // 当前目标音的光晕呼吸一下,帮玩家锁定"现在该打哪个"
-                val breathe = if (isActive) 1f + 0.09f * sin(time * 7.5f) else 1f
-                val haloScale = (if (isActive) 2.7f else 2.0f) * breathe * (1f + 0.6f * flash)
-                setScaleVector(Vector3(barWidth * haloScale, 0.0008f, length * 1.12f))
+                setPosition(Vector3(x, height + .001f, centerZ))
+                setScaleVector(Vector3(size * 2.2f, .0008f, length + headLength))
             }
-            // 光柱:从跑道面标到音符块底部,把"要多高的音量"画出来
-            visual.stem.enabled = height > 0.004f
-            visual.stem.components[TransformComponent::class.java]?.apply {
-                setPosition(Vector3(x, height / 2f, centerZ))
-                setScaleVector(Vector3(STEM_WIDTH_M, height, STEM_WIDTH_M))
+            // 影子落在音头正下方，给音高列和音量高度一个共同参照。
+            visual.footprint.enabled = true
+            visual.footprint.components[TransformComponent::class.java]?.apply {
+                setPosition(Vector3(x, .003f, headZ - .008f))
+                setScaleVector(Vector3(size * 1.8f, .001f, .068f))
             }
-            // 前缘亮线:贴着判定线那一侧,让音符有"在动"的方向感
             visual.tip.enabled = true
+            visual.tipMaterial.setBaseColor(tint(light, 1.26f))
             visual.tip.components[TransformComponent::class.java]?.apply {
-                setPosition(Vector3(x, height + BAR_THICKNESS_M / 2f, visualStart - 0.002f))
-                setScaleVector(Vector3(barWidth * 1.05f, BAR_THICKNESS_M * 1.7f, 0.006f))
+                setPosition(Vector3(x, height + .010f, headZ))
+                setScaleVector(Vector3(size, .025f, headLength))
             }
         }
-        for (index in used until notes.size) {
-            notes[index].hide()
-            notes[index].viewPosition = -1f
-        }
-        for (visual in notes) {
-            if (visual.flash > 0f) visual.flash = (visual.flash - deltaSeconds * 5.5f).coerceAtLeast(0f)
-        }
+        for (index in used until notes.size) notes[index].hide()
     }
 
-    private fun updateVolumeSheet(frame: GameLaneFrame, playing: Boolean) {
-        val sheet = sheet ?: return
-        val rimMaterial = sheetRimMaterial ?: return
-        if (!playing || frame.volumeLevel < 0.02f) {
-            if (sheet.enabled) sheet.enabled = false
-            sheetRimLeft?.let { if (it.enabled) it.enabled = false }
-            sheetRimRight?.let { if (it.enabled) it.enabled = false }
-            sheetRimFar?.let { if (it.enabled) it.enabled = false }
-            sheetRimNear?.let { if (it.enabled) it.enabled = false }
+    /** 前缘的余弦波峰跟随实际手位。左右分别缩短到琴台边缘，峰值位置始终不偏移。 */
+    private fun updateVolumeWave(frame: GameLaneFrame, playing: Boolean, dt: Float) {
+        val position = frame.playerPosition ?: frame.activePosition
+        val valid = playing && position != null
+        val level = if (valid) frame.volumeLevel.coerceIn(0f, 1f) else 0f
+        waveLevel = RunwayMotion.approach(waveLevel, level, dt, if (level > waveLevel) .024f else .052f)
+        if (waveLevel < .001f || !playing) {
+            clearWave()
             return
         }
-        val height = GameDynamics.heightM(frame.volumeLevel)
-        if (!sheet.enabled) sheet.enabled = true
-        sheet.components[TransformComponent::class.java]?.setPosition(
-            Vector3(0f, height, -RUNWAY_LENGTH_M / 2f),
-        )
-        // 音量面越接近目标高度越亮:够到音符块的那一下会明显"亮起来"
-        val nearTarget = frame.requiredVolume?.let {
-            GameDynamics.volumeReaches(frame.volumeLevel, it)
-        } == true
-        val glow = if (nearTarget) 1.35f else 1f
-        sheetMaterial?.setOpacity(((0.10f + 0.42f * frame.volumeLevel) * glow).coerceIn(0f, 1f))
-        // 镶边只做"高度提示":太亮会变成一圈罩在跑道上方的亮框,抢走音符和判定线
-        val rimBoost = (0.16f + 0.34f * frame.volumeLevel) * glow
-        val rimColor = Color4(
-            SHEET_RIM_COLOR.red * rimBoost,
-            SHEET_RIM_COLOR.green * rimBoost,
-            SHEET_RIM_COLOR.blue * rimBoost,
-            1f,
-        )
-        rimMaterial.setBaseColor(rimColor)
-        // 两条侧边只留一点点存在感:它们贯穿整条跑道,亮一点就变成罩在头上的铁丝网
-        sheetSideMaterial?.setBaseColor(
-            Color4(
-                SHEET_RIM_COLOR.red * rimBoost * 0.30f,
-                SHEET_RIM_COLOR.green * rimBoost * 0.30f,
-                SHEET_RIM_COLOR.blue * rimBoost * 0.30f,
-                1f,
-            ),
-        )
-        for (rim in listOf(sheetRimLeft, sheetRimRight)) {
-            val entity = rim ?: continue
-            if (!entity.enabled) entity.enabled = true
-            entity.components[TransformComponent::class.java]?.setPosition(
-                if (entity === sheetRimLeft) {
-                    Vector3(-widthM / 2f + 0.0025f, height, -RUNWAY_LENGTH_M / 2f)
-                } else {
-                    Vector3(widthM / 2f - 0.0025f, height, -RUNWAY_LENGTH_M / 2f)
-                },
-            )
+        if (position != null) waveX = xFor(position)
+        val height = GameDynamics.heightM(waveLevel)
+        val reached = frame.playerPosition != null && valid && frame.requiredVolume?.let { GameDynamics.volumeReaches(level, it) } == true
+        val radius = (musicWidth / frame.laneSpanSemitones.coerceAtLeast(1) * 2.48f)
+            .coerceIn(.094f, widthM * .25f)
+        for ((i, ribbon) in waves.withIndex()) {
+            val sign = if (i % 2 == 0) -1f else 1f
+            val echo = i >= 2
+            val drift = if (reduceJuice) 0f else sin(time * 5f + sign * .7f)
+            val edge = widthM * .5f - sign * waveX
+            val spread = if (echo) 1.30f + .09f * drift else 1f
+            val extent = min(radius * spread, edge)
+            val show = extent > .001f
+            if (ribbon.selfEnabled != show) ribbon.enabled = show
+            if (!show) continue
+            ribbon.components[TransformComponent::class.java]?.apply {
+                setPosition(Vector3(waveX, .002f, if (echo) -.006f else .016f))
+                setScaleVector(Vector3(sign * extent, height * (if (echo) .72f + .07f * drift else 1f), .064f))
+            }
         }
-        sheetRimFar?.let {
-            if (!it.enabled) it.enabled = true
-            it.components[TransformComponent::class.java]?.setPosition(Vector3(0f, height, -RUNWAY_LENGTH_M))
-        }
-        sheetRimNear?.let {
-            if (!it.enabled) it.enabled = true
-            it.components[TransformComponent::class.java]?.setPosition(Vector3(0f, height, 0f))
-        }
+        // 只改变亮度，音量的真实高度与音符底沿对齐。
+        val glow = if (frame.playerPosition == null) .43f else if (reached) 1.22f else .91f
+        waveMaterial?.setBaseColor(
+            if (reached) Color4(.84f, glow, .91f, 1f)
+            else Color4(glow, glow * .86f, glow * .82f, 1f),
+        )
+    }
+
+    private fun clearWave() {
+        waveLevel = 0f
+        for (ribbon in waves) if (ribbon.selfEnabled) ribbon.enabled = false
     }
 
     private fun updateGate(frame: GameLaneFrame, playing: Boolean) {
@@ -785,12 +690,12 @@ class GameRunway {
         if (!bar.enabled) bar.enabled = true
         if (!ring.enabled) ring.enabled = true
         // 击中时闸门刷白一下,平时保持黄铜色
-        val gateColor = mix(JUDGE_COLOR, WHITE, gatePop * gatePop)
+        val gateColor = mix(tint(JUDGE_COLOR, .48f), WHITE, gatePop * gatePop)
         barMaterial.setBaseColor(gateColor)
         ringMaterial.setBaseColor(gateColor)
         bar.components[TransformComponent::class.java]?.apply {
             setPosition(Vector3(x, height / 2f, -0.006f))
-            setScaleVector(Vector3(0.005f, height.coerceAtLeast(0.005f), 0.005f))
+            setScaleVector(Vector3(0.002f, height.coerceAtLeast(0.005f), 0.002f))
         }
         // 命中时闸门环弹一下:横向撑开、管径压扁(squash & stretch),再回正
         val pop = gatePop
@@ -863,14 +768,14 @@ class GameRunway {
      *  失误 = 轻微红/青脉冲 + 小光环 + 台面泛红 + 飘字,不抖、不喷火花。
      * 所有通道都只动视觉实体,不改判定、不冻结时间(VR 里不做 hit-stop,会晕也会断音频)。
      */
-    private fun onHit(hit: GameLaneFrame.Hit, frame: GameLaneFrame) {
+    private fun onHit(hit: GameLaneFrame.Hit) {
         val tier = when (hit.rating) {
             GameRating.PERFECT -> 1f
             GameRating.GOOD -> 0.6f
             else -> 0.12f
         }
         val juice = if (reduceJuice) 0.5f else 1f
-        trauma = (trauma + (0.10f + 0.52f * tier) * juice).coerceAtMost(1f)
+        if (hit.rating != GameRating.MISS) trauma = (trauma + (0.10f + 0.52f * tier) * juice).coerceAtMost(1f)
         pulse = maxOf(pulse, 0.35f + 0.65f * tier)
         gatePop = maxOf(gatePop, 0.35f + 0.65f * tier)
         when (hit.rating) {
@@ -878,28 +783,22 @@ class GameRunway {
             GameRating.GOOD -> surfacePulse = maxOf(surfacePulse, 0.45f)
             else -> missPulse = maxOf(missPulse, 1f)
         }
-        val height = GameDynamics.heightM(frame.requiredVolume ?: 0.5f)
+        val height = GameDynamics.heightM(hit.requiredVolume)
         val x = xFor(hit.position)
         val color = when (hit.rating) {
             GameRating.PERFECT -> FEEDBACK_PERFECT_COLOR
             GameRating.GOOD -> FEEDBACK_GOOD_COLOR
             GameRating.MISS -> if (hit.missReason == MissReason.VOLUME) FEEDBACK_VOLUME_COLOR else FEEDBACK_MISS_COLOR
         }
-        impacts.minByOrNull { it.age }?.trigger(x, height, color, tier, juice)
+        impacts.maxByOrNull { it.age }?.trigger(x, height, color, tier, juice)
         // 飘字和数字都往跑道中间收一点:贴到最左/最右的音不要把字飘到面板或视野外面
-        val textX = x.coerceIn(-widthM / 2f + 0.11f, widthM / 2f - 0.11f)
+        val textX = if (x >= 0f) x - .116f else x + .116f
         feedbacks.firstOrNull { it.kind == FeedbackKind.of(hit) }?.trigger(textX, height)
-        slashes.minByOrNull { it.age }?.trigger(x, color, tier, juice)
+        slashes.maxByOrNull { it.age }?.trigger(x, color, tier, juice)
         // 命中点那盏动态点光:真的照亮周围的桌面/机箱,而不是只有叠加贴图在发亮
         hitLightPeak = HIT_LIGHT_PEAK * (0.55f + 0.45f * tier) * juice
         hitLightColor = mix(color, WHITE, 0.45f)
         hitLightLevel = maxOf(hitLightLevel, 0.65f)
-        // 被敲中的那个音符块刷白撑大一下
-        for (visual in notes) {
-            if (visual.viewPosition >= 0f && abs(visual.viewPosition - hit.position) < 0.004f) {
-                visual.flash = 1f
-            }
-        }
         if (hit.rating == GameRating.MISS) return
         val sparkCount = when (hit.rating) {
             GameRating.PERFECT -> 10
@@ -907,8 +806,8 @@ class GameRunway {
         }
         triggerSparks(x, height, if (reduceJuice) sparkCount / 2 else sparkCount, hit.rating)
         if (hit.scoreGain > 0) {
-            val scoreX = x.coerceIn(-widthM / 2f + 0.08f, widthM / 2f - 0.08f)
-            scorePops.minByOrNull { it.age }?.trigger(hit.scoreGain, scoreX, height, color, hit.position)
+            val scoreX = textX
+            scorePops.maxByOrNull { it.age }?.trigger(hit.scoreGain, scoreX, height, color, hit.position)
         }
     }
 
@@ -918,7 +817,7 @@ class GameRunway {
         surfacePulse = maxOf(surfacePulse, 0.9f)
         triggerSweep()
         val x = 0f
-        impacts.minByOrNull { it.age }?.trigger(x, 0.12f, MILESTONE_COLOR, 1.2f, if (reduceJuice) 0.5f else 1f)
+        impacts.maxByOrNull { it.age }?.trigger(x, 0.12f, MILESTONE_COLOR, 1.2f, if (reduceJuice) 0.5f else 1f)
         hitLightPeak = HIT_LIGHT_MILESTONE_PEAK * (if (reduceJuice) 0.5f else 1f)
         hitLightColor = mix(MILESTONE_COLOR, WHITE, 0.5f)
         hitLightLevel = 1f
@@ -989,10 +888,10 @@ class GameRunway {
 
         // 台面:完美→亮一下,失误→泛红,连击里程碑→泛青绿。这些瞬间只叠在渐变层上,不动底色。
         val gradientMaterial = surfaceGradientMaterial ?: return
-        var color = WHITE
+        var color = Color4(1f, .81f, .56f, 1f)
         if (missPulse > 0.01f) color = mix(color, Color4(1.0f, 0.32f, 0.28f, 1f), missPulse * 0.85f)
         if (milestonePulse > 0.01f) color = mix(color, MILESTONE_COLOR, milestonePulse * 0.7f)
-        val boost = 1f + (0.95f * surfacePulse + 0.55f * milestonePulse) * juice
+        val boost = (.28f * surfacePulse + .24f * milestonePulse + .16f * missPulse) * juice
         gradientMaterial.setBaseColor(Color4(color.red * boost, color.green * boost, color.blue * boost, 1f))
     }
 
@@ -1010,7 +909,7 @@ class GameRunway {
         val z = -RUNWAY_LENGTH_M * easeOutCubic(t)
         val alpha = (1f - t) * (1f - t) * (if (reduceJuice) 0.55f else 0.95f)
         material.setOpacity(alpha.coerceIn(0f, 1f))
-        material.setBaseColor(tint(Color4(0.82f, 0.95f, 1f, 1f), alpha.coerceIn(0f, 1f)))
+        material.setBaseColor(tint(Color4(1f, .85f, .6f, 1f), alpha.coerceIn(0f, 1f)))
         entity.components[TransformComponent::class.java]?.apply {
             setPosition(Vector3(0f, 0.0035f, z))
             setScaleVector(Vector3(widthM * 1.02f, 0.001f, 0.075f))
@@ -1040,24 +939,32 @@ class GameRunway {
         }
     }
 
-    /**
-     * 台面能量带:几条淡光带从远端匀速流向判定线,循环出现。
-     * 跑道本身是静止的,这几条光带让它在待机时也一直"有速度",不然像一块黑板。
-     */
-    private fun updateEnergyFlows(playing: Boolean) {
-        if (energyFlows.isEmpty()) return
-        for ((index, flow) in energyFlows.withIndex()) {
-            if (!playing) {
-                if (flow.enabled) flow.enabled = false
-                continue
-            }
-            if (!flow.enabled) flow.enabled = true
-            val speed = 0.10f + 0.04f * index
-            val t = (time * speed + index * 0.37f) % 1f
-            val z = -RUNWAY_LENGTH_M * (1f - t)
+    /** 拍线从远端按谱面节拍抵达判定区，侧灯随节拍起伏。 */
+    private fun updateEnergyFlows(frame: GameLaneFrame, playing: Boolean) {
+        val beat = frame.secondsPerBeat.coerceAtLeast(.12f)
+        val untilBeat = RunwayMotion.secondsToBeat(frame.songTime, beat)
+        val strength = if (reduceJuice) .45f else 1f
+        for ((i, flow) in energyFlows.withIndex()) {
+            val distance = (untilBeat + beat * i) * RUNWAY_SPEED_MPS
+            val visible = playing && distance <= RUNWAY_LENGTH_M
+            if (flow.selfEnabled != visible) flow.enabled = visible
+            if (!visible) continue
             flow.components[TransformComponent::class.java]?.apply {
-                setPosition(Vector3(0f, 0.0026f, z))
-                setScaleVector(Vector3(widthM * 0.94f, 0.001f, 0.075f))
+                setPosition(Vector3(0f, .0026f, -distance))
+                setScaleVector(Vector3(widthM * .97f, .001f, .025f))
+            }
+        }
+        val kick = if (playing) (untilBeat / beat).let { it * it * it } else 0f
+        // 两侧的均衡器跟随乐曲节拍和左手力度，音量判定只看近端的波峰。
+        for ((i, band) in spectrum.withIndex()) {
+            val column = i / 2
+            val side = if (i % 2 == 0) -1f else 1f
+            val motion = .5f + .5f * sin(time * 3.2f + column * .85f)
+            val rise = if (playing) (kick * .036f + frame.volumeLevel * .041f) * strength else 0f
+            val h = .004f + (.008f + rise * .5f) * (.25f + .75f * motion)
+            band.components[TransformComponent::class.java]?.apply {
+                setPosition(Vector3(side * (widthM * .5f + .010f), h * .5f, -(column + .5f) * RUNWAY_LENGTH_M / SPECTRUM_BANDS))
+                setScaleVector(Vector3(.009f, h, RUNWAY_LENGTH_M / SPECTRUM_BANDS * .82f))
             }
         }
     }
@@ -1143,19 +1050,14 @@ class GameRunway {
         val barMaterial: UnlitMaterial,
         val halo: ModelEntity,
         val haloMaterial: UnlitMaterial,
-        val stem: ModelEntity,
+        val footprint: ModelEntity,
         val tip: ModelEntity,
+        val tipMaterial: UnlitMaterial,
     ) {
-        /** 这个视觉当前对应的跑道位置 0..1;用来在命中时找到被敲中的音符块。 */
-        var viewPosition: Float = -1f
-
-        /** 命中刷白 0..1,随时间衰减。 */
-        var flash: Float = 0f
-
         fun hide() {
             if (bar.enabled) bar.enabled = false
             if (halo.enabled) halo.enabled = false
-            if (stem.enabled) stem.enabled = false
+            if (footprint.enabled) footprint.enabled = false
             if (tip.enabled) tip.enabled = false
         }
     }
@@ -1312,7 +1214,7 @@ class GameRunway {
         fun trigger(x: Float, height: Float) {
             this.x = x
             // 只借一小部分音符高度:飘字要贴着判定线出现,不能跟着高音量块飘到眼睛高度
-            startY = RUNWAY_JUDGE_Y_M + height * 0.30f + 0.075f
+            startY = RUNWAY_JUDGE_Y_M + height * 0.50f + 0.113f
             age = 0f
             quad.enabled = true
             material.setOpacity(1f)
@@ -1495,11 +1397,11 @@ class GameRunway {
             }
             glyphCount = show.length
             // 让叠在一起的连击数字往两边错开一点,不然会糊成一团
-            val drift = ((seed * 37f) % 1f - 0.5f) * 0.030f
+            val drift = ((seed * 37f) % 1f - 0.5f) * 0.012f
             startX = x + drift
             // 分数数字压得更低一点:它和"完美/良好"的飘字同时出现,不能叠在一起
-            startY = RUNWAY_JUDGE_Y_M + height * 0.12f + 0.012f
-            startZ = RUNWAY_JUDGE_Z_M + 0.07f
+            startY = RUNWAY_JUDGE_Y_M + height * 0.50f + 0.072f
+            startZ = RUNWAY_JUDGE_Z_M + 0.06f
             var cursor = -total / 2f
             for (i in 0 until glyphCount) {
                 val texture = glyphs[show[i]] ?: continue
@@ -1537,7 +1439,7 @@ class GameRunway {
             }
             age = (age + deltaSeconds).coerceAtMost(SCORE_POP_LIFE_S)
             val t = age / SCORE_POP_LIFE_S
-            val rise = 0.12f * easeOutCubic(t)
+            val rise = .088f * easeOutCubic(t)
             val pop = 1f + 0.30f * (1f - easeOutBack((t / 0.16f).coerceIn(0f, 1f)))
             val alpha = if (t < 0.48f) 1f else (1f - (t - 0.48f) / 0.52f).coerceIn(0f, 1f)
             for (i in 0 until glyphCount) {
@@ -1595,7 +1497,7 @@ private fun mix(a: Float, b: Float, t: Float): Float = a + (b - a) * t
 
 /**
  * 按亮度缩放颜色。ADD 混合的材质里 opacity 不一定参与运算,
- * 所以发光类特效统一把"淡出"乘进底色,换到哪台设备上都不会一直亮着。
+ * 所以发光类特效统一把"淡出"乘进底色,避免淡出后保留亮斑。
  */
 private fun tint(color: Color4, amount: Float): Color4 = Color4(
     color.red * amount,
@@ -1605,19 +1507,18 @@ private fun tint(color: Color4, amount: Float): Color4 = Color4(
 )
 
 /**
- * 搭 3D 斜音符跑道:判定线 + 半透明跑道面 + 发光导轨 + 八度参考线 + 音符实体池 +
- * 音量面 + 目标闸门 + 手部光标 + 打击特效池 + 飘字 + 浮尘 + 命中点动态光。
+ * 搭 3D 斜音符跑道:判定线 + 发光跑道 + 发光导轨 + 八度参考线 + 音符实体池 +
+ * 音量波峰 + 目标闸门 + 手部光标 + 打击特效池 + 飘字 + 浮尘 + 命中点动态光。
  *
  * 宽度按演奏区域([ThereminLayout.playAreaHalfWidth])来,每帧由 [GameRunway.update] 跟着乐器加宽重新摆。
  * 全部复用场景的单位网格,只新建材质和贴图;跑道挂在琴的 root 下面,抓桌挪动桌子时会一起走。
  */
-suspend fun buildGameRunway(refs: ThereminSceneRefs): GameRunway? {
+suspend fun buildGameRunway(refs: ThereminSceneRefs, visible: Boolean = true): GameRunway? {
     val root: Entity = refs.root ?: return null
     val meshes: UnitMeshes = refs.unitMeshes ?: return null
 
     val textures = RunwayTextureSet(
         lane = RunwayTextures.laneSurface(),
-        sheet = RunwayTextures.volumeSheet(),
         glow = RunwayTextures.radialGlow(),
         softBar = RunwayTextures.softBar(),
         burst = RunwayTextures.burstGlow(),
@@ -1632,6 +1533,7 @@ suspend fun buildGameRunway(refs: ThereminSceneRefs): GameRunway? {
     val joltRoot = Entity()
     root.addChild(joltRoot)
     val laneRoot = Entity()
+    laneRoot.enabled = visible
     laneRoot.components[TransformComponent::class.java]?.apply {
         setPosition(Vector3(0f, RUNWAY_JUDGE_Y_M, RUNWAY_JUDGE_Z_M))
         // 局部 +Z = 朝演奏者、向上抬;局部 +X 仍是世界 +X(左低右高)
@@ -1639,21 +1541,20 @@ suspend fun buildGameRunway(refs: ThereminSceneRefs): GameRunway? {
     }
     joltRoot.addChild(laneRoot)
 
-    // 跑道面:深色玻璃底 + 一层纵向渐变的光 + 细横线;远端融进背景,判定线这一端更亮
-    val surfaceMaterial = UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
-        setBaseColor(SURFACE_COLOR)
-        setOpacity(0.82f)
-        setDepthWrite(false)
-        setCullingMode(MaterialCullingMode.BACK)
+    // 主底板写深度，透视背景的图案不会透过音符干扰判读。
+    val surfaceMaterial = UnlitMaterial.create().apply {
+        setBaseColor(WHITE)
+        setBaseColorTexture(textures.lane)
+        setApplyToneMapping(false)
     }
     val surface = part(
         laneRoot, meshes.box, surfaceMaterial,
         Vector3(0f, -0.002f, -RUNWAY_LENGTH_M / 2f),
         Vector3(widthM, 0.004f, RUNWAY_LENGTH_M),
     )
-    val gradientMaterial = UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
+    val gradientMaterial = UnlitMaterial.create(BlendingMode.ADD).apply {
         setBaseColor(WHITE)
-        setBaseColorTexture(textures.lane)
+        setBaseColorTexture(textures.glow)
         setDepthWrite(false)
         setCullingMode(MaterialCullingMode.BACK)
     }
@@ -1681,17 +1582,17 @@ suspend fun buildGameRunway(refs: ThereminSceneRefs): GameRunway? {
         Vector3(0.030f, 0.003f, RUNWAY_LENGTH_M),
     )
 
-    // 两侧导轨:叠加发光的暖铜色
+    // 窄黄铜双侧导轨
     val railMaterial = additive(RAIL_COLOR)
     val railLeft = part(
         laneRoot, meshes.box, railMaterial,
         Vector3(-widthM / 2f + 0.003f, 0.0015f, -RUNWAY_LENGTH_M / 2f),
-        Vector3(0.006f, 0.006f, RUNWAY_LENGTH_M),
+        Vector3(0.004f, 0.004f, RUNWAY_LENGTH_M),
     )
     val railRight = part(
         laneRoot, meshes.box, railMaterial,
         Vector3(widthM / 2f - 0.003f, 0.0015f, -RUNWAY_LENGTH_M / 2f),
-        Vector3(0.006f, 0.006f, RUNWAY_LENGTH_M),
+        Vector3(0.004f, 0.004f, RUNWAY_LENGTH_M),
     )
     // 演奏者这一端的封边:淡蓝,提示"最远端的音从这里冒出来"
     val farMaterial = additive(FAR_COLOR)
@@ -1706,7 +1607,7 @@ suspend fun buildGameRunway(refs: ThereminSceneRefs): GameRunway? {
     val judgeBar = part(
         laneRoot, meshes.box, judgeMaterial,
         Vector3(0f, 0.006f, -0.004f),
-        Vector3(widthM + 0.02f, 0.008f, 0.014f),
+        Vector3(widthM + 0.02f, 0.003f, 0.004f),
     )
     val judgeGlowMaterial = UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
         setBaseColor(JUDGE_COLOR)
@@ -1736,7 +1637,7 @@ suspend fun buildGameRunway(refs: ThereminSceneRefs): GameRunway? {
 
     // 起跑 / 里程碑扫光:一条亮带沿着跑道扫过去
     val sweepMaterial = UnlitMaterial.create(BlendingMode.ADD).apply {
-        setBaseColor(Color4(0.82f, 0.95f, 1f, 1f))
+        setBaseColor(Color4(1f, .85f, .6f, 1f))
         setBaseColorTexture(textures.softBar)
         setOpacity(0f)
         setDepthWrite(false)
@@ -1780,48 +1681,45 @@ suspend fun buildGameRunway(refs: ThereminSceneRefs): GameRunway? {
         runway.addGridLine(line)
     }
 
-    // 音量面:从跑道面升起的一层薄光;两条镶边 + 远端镶边标出它的高度
-    val sheetMaterial = UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
-        setBaseColor(SHEET_COLOR)
-        setBaseColorTexture(textures.sheet)
-        setOpacity(0.7f)
+    // 单层带状曲面。镜像两半共用同一张网格，在边缘音区只收窄靠外的一侧。
+    val waveMesh = RunwayMesh().wave()
+    fun ribbon(color: Color4) = additive(color).apply {
+        setCullingMode(MaterialCullingMode.NONE)
+        setApplyToneMapping(false)
+    }
+    val crest = ribbon(WHITE)
+    val echo = ribbon(Color4(.47f, .38f, .18f, 1f))
+    runway.waveMaterial = crest
+    repeat(4) { i ->
+        runway.waves += part(laneRoot, waveMesh, if (i < 2) crest else echo,
+            Vector3.ZERO, Vector3(.1f, .1f, .1f), visible = false)
+    }
+    // 灯带独立于判定区，靠外侧随节拍起伏。
+    val key = RunwayTextures.lightKey()
+    val keyLight = UnlitMaterial.create().apply {
+        setBaseColor(Color4(.94f, .74f, .43f, 1f))
+        setBaseColorTexture(key)
+    }
+    val horizonMaterial = UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
+        setBaseColorTexture(RunwayTextures.horizon())
+        setBaseColor(WHITE)
+        setApplyToneMapping(false)
         setDepthWrite(false)
         setCullingMode(MaterialCullingMode.BACK)
     }
-    val sheet = part(
-        laneRoot, meshes.box, sheetMaterial,
-        Vector3(0f, 0f, -RUNWAY_LENGTH_M / 2f),
-        Vector3(widthM, VOLUME_SHEET_THICKNESS_M, RUNWAY_LENGTH_M),
-        visible = false,
-    )
-    val rimMaterial = additive(SHEET_RIM_COLOR)
-    val sideRimMaterial = additive(SHEET_RIM_COLOR)
-    val rimLeft = part(
-        laneRoot, meshes.box, rimMaterial,
-        Vector3(-widthM / 2f + 0.0025f, 0f, -RUNWAY_LENGTH_M / 2f),
-        Vector3(0.004f, 0.004f, RUNWAY_LENGTH_M),
-        visible = false,
-    )
-    val rimRight = part(
-        laneRoot, meshes.box, sideRimMaterial,
-        Vector3(widthM / 2f - 0.0025f, 0f, -RUNWAY_LENGTH_M / 2f),
-        Vector3(0.004f, 0.004f, RUNWAY_LENGTH_M),
-        visible = false,
-    )
-    val rimFar = part(
-        laneRoot, meshes.box, rimMaterial,
-        Vector3(0f, 0f, -RUNWAY_LENGTH_M),
-        Vector3(widthM, 0.004f, 0.005f),
-        visible = false,
-    )
-    val rimNear = part(
-        laneRoot, meshes.box, rimMaterial,
-        Vector3(0f, 0f, 0f),
-        Vector3(widthM, 0.004f, 0.005f),
-        visible = false,
-    )
+    runway.horizon = part(laneRoot, meshes.box, horizonMaterial, Vector3.ZERO, Vector3(.6f, .2f, .001f))
+    repeat(SPECTRUM_BANDS * 2) {
+        runway.spectrum += part(laneRoot, meshes.box, keyLight, Vector3.ZERO, Vector3(.01f, .01f, .01f))
+    }
+    val jewel = RunwayMesh().medallion(bezel = false)
+    val bezel = RunwayMesh().medallion(bezel = true)
+    val brass = UnlitMaterial.create().apply {
+        setBaseColor(WHITE)
+        setApplyToneMapping(false)
+        setCullingMode(MaterialCullingMode.NONE)
+    }
 
-    // 音符池:每块自带材质(按音级换色),外加一条柔边光晕和一根高度光柱
+    // 音符池包含音头、尾迹、光晕和投影，各个音级共用网格。
     repeat(NOTE_POOL) {
         val barMaterial = UnlitMaterial.create().apply {
             setBaseColor(PITCH_CLASS_COLORS[0])
@@ -1839,23 +1737,28 @@ suspend fun buildGameRunway(refs: ThereminSceneRefs): GameRunway? {
                 PITCH_CLASS_COLORS[0].blue * 0.34f,
                 1f,
             ),
-        ).apply { setBaseColorTexture(textures.softBar) }
+        ).apply { setBaseColorTexture(textures.glow) }
         val halo = part(
             laneRoot, meshes.box, haloMaterial,
             Vector3.ZERO, Vector3(0.06f, 0.0008f, BAR_MIN_LENGTH_M),
             visible = false,
         )
-        val stem = part(
-            laneRoot, meshes.box, additive(STEM_COLOR),
-            Vector3.ZERO, Vector3(STEM_WIDTH_M, 0.01f, STEM_WIDTH_M),
-            visible = false,
+        val footprint = part(
+            laneRoot, meshes.box, haloMaterial,
+            Vector3.ZERO, Vector3(.03f, .001f, .05f), visible = false,
         )
+        val tipMaterial = UnlitMaterial.create().apply {
+            setBaseColor(WHITE)
+            setApplyToneMapping(false)
+            setCullingMode(MaterialCullingMode.NONE)
+        }
         val tip = part(
-            laneRoot, meshes.box, additive(TIP_COLOR),
-            Vector3.ZERO, Vector3(0.03f, BAR_THICKNESS_M * 1.6f, 0.006f),
-            visible = false,
+            laneRoot, jewel, tipMaterial,
+            Vector3.ZERO, Vector3(.05f, .02f, .04f), visible = false,
         )
-        runway.addNote(GameRunway.NoteVisual(bar, barMaterial, halo, haloMaterial, stem, tip))
+        // 铜托挂在内芯下，随音头一起缩放和隐藏。
+        part(tip, bezel, brass, Vector3.ZERO, Vector3(1f, 1f, 1f))
+        runway.addNote(GameRunway.NoteVisual(bar, barMaterial, halo, haloMaterial, footprint, tip, tipMaterial))
     }
 
     // 目标闸门:判定线上一根光柱 + 顶部一个环,标出"音符块要多高"
@@ -2064,8 +1967,8 @@ suspend fun buildGameRunway(refs: ThereminSceneRefs): GameRunway? {
     // 台面能量带:几条淡光带循环流向判定线,让静止的跑道也有速度感
     val energyMaterial = UnlitMaterial.create(BlendingMode.ADD).apply {
         setBaseColor(ENERGY_COLOR)
-        setBaseColorTexture(textures.softBar)
-        setOpacity(0.24f)
+        setBaseColorTexture(RunwayTextures.beatLine())
+        setOpacity(.72f)
         setDepthWrite(false)
         setCullingMode(MaterialCullingMode.BACK)
     }
@@ -2089,7 +1992,6 @@ suspend fun buildGameRunway(refs: ThereminSceneRefs): GameRunway? {
     lightEntity.enabled = false
     root.addChild(lightEntity)
 
-    runway.bind(laneRoot, joltRoot, root, widthM)
     runway.setFixedParts(
         surface = surface,
         railLeft = railLeft,
@@ -2104,18 +2006,17 @@ suspend fun buildGameRunway(refs: ThereminSceneRefs): GameRunway? {
     runway.setJudgeFlash(judgeFlash, judgeFlashMaterial)
     runway.setLandingGlow(landingGlow, landingMaterial)
     runway.setSweep(sweep, sweepMaterial)
-    runway.setSheet(sheet, sheetMaterial, rimLeft, rimRight, rimFar, rimNear, rimMaterial, sideRimMaterial)
     runway.setGate(gateBar, gateRing, gateMaterial, gateRingMaterial)
     runway.setCursor(cursorBar, cursorGlow, cursorLock, cursorMaterial, cursorGlowMaterial, cursorLockMaterial)
     runway.setRailGlows(railGlowLeft, railGlowRight)
     runway.setHitLight(lightEntity, lightComponent)
+    runway.bind(laneRoot, joltRoot, root, widthM)
     return runway
 }
 
 /** 跑道用到的几张程序贴图,搭场景时创建一次。 */
 private class RunwayTextureSet(
     val lane: TextureResource,
-    val sheet: TextureResource,
     val glow: TextureResource,
     val softBar: TextureResource,
     val burst: TextureResource,

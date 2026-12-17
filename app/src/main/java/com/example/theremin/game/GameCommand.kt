@@ -13,6 +13,9 @@ sealed interface GameCommand {
     /** 演奏页点「重来」或结算页点「再来一次」:清空得分,重新倒计时。 */
     data object Restart : GameCommand
 
+    /** 结算后换曲、调整速度或辅助条件。 */
+    data object Prepare : GameCommand
+
     /** 点「结束游戏」:和结束演奏走同一条路,回共享空间。 */
     data object Exit : GameCommand
 

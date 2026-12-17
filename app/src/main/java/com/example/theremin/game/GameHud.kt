@@ -36,10 +36,12 @@ data class GameHud(
     /** 曲子一共多少个音,和已经判了多少个 —— 演奏页显示"剩余 N 音"。 */
     val noteCount: Int = 0,
     val judgedCount: Int = 0,
-    /** 当前左手音量面的高度 0..1。 */
+    /** 当前左手音量波峰的高度 0..1。 */
     val volumeLevel: Float = 0f,
     /** 当前目标音要求抬到的音量高度 0..1;都没有目标音时是 null。 */
     val targetVolume: Float? = null,
+    /** 只在七音教学中传递判定，避免把错过的音也涂成命中。 */
+    val missedNotes: Set<Int> = emptySet(),
 ) {
     companion object {
         fun from(
@@ -112,7 +114,7 @@ data class GameHud(
  * 画在琴身平面的延长线上、朝演奏者抬起来。
  *
  * 每个音还带一个 [RunwayNote.requiredVolume](由谱面力度换算):音符块悬浮在跑道面上方
- * 这个高度,左手音量面抬到它才算击中。
+ * 这个高度,左手音量波峰抬到它才算击中。
  */
 data class GameLaneFrame(
     val phase: GameSession.Phase,
@@ -134,14 +136,15 @@ data class GameLaneFrame(
     val laneWidthM: Float,
     /** 当前音域跨多少个半音(画音符条宽用)。 */
     val laneSpanSemitones: Int = 12,
-    /** 左手音量面高度 0..1:音量面从跑道面升起这么高,碰到音符块才算击中。 */
+    /** 左手音量波峰高度 0..1:音量波峰从跑道面升起这么高,碰到音符块才算击中。 */
     val volumeLevel: Float = 0f,
-    /** 当前目标音要求的音量高度 0..1(判定线闸门和音量面的对照)。 */
+    /** 当前目标音要求的音量高度 0..1(判定线闸门和音量波峰的对照)。 */
     val requiredVolume: Float? = null,
     /** 当前连击数:跑道用它放每 10 连的里程碑扫光。 */
     val combo: Int = 0,
     /** 这一帧新判出来的音(用来放打击光效和飘字),由 GameSystem 消费后重建。 */
     val hits: List<Hit> = emptyList(),
+    val secondsPerBeat: Float = .5f,
 ) {
     /** 跑道上的一个音。 */
     data class RunwayNote(
@@ -163,6 +166,7 @@ data class GameLaneFrame(
         val rating: GameRating,
         val missReason: MissReason? = null,
         val scoreGain: Int = 0,
+        val requiredVolume: Float = .5f,
     )
 
     companion object {
@@ -226,6 +230,7 @@ data class GameLaneFrame(
                 volumeLevel = volumeLevel,
                 requiredVolume = if (active >= 0) session.requiredVolumeOf(active) else null,
                 combo = session.combo,
+                secondsPerBeat = session.song.beatSeconds,
                 hits = hits,
             )
         }

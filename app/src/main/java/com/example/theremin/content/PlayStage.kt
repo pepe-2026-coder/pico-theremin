@@ -3,7 +3,9 @@ package com.example.theremin.content
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -19,6 +21,7 @@ import com.pico.spatial.core.ecs.TransformComponent
 import com.pico.spatial.core.math.Quat
 import com.pico.spatial.core.math.Vector3
 import com.pico.spatial.ui.foundation.content.SpatialView
+import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
 
 /** 演奏时桌面的默认高度(米)。没有头部位姿可用,取 1.0 米(腰部),可以双手抓桌调整。 */
 const val DEFAULT_TABLE_HEIGHT = 1.0f
@@ -107,11 +110,12 @@ private val GAME_PANEL_POSITION = Vector3(-0.46f, 1.60f, -1.15f)
  * Stage 的坐标原点是打开那一刻用户脚下所在的位置,−Z 是用户当时的正前方。
  * 这里搭一张小桌,桌面中心放在用户正前方 [DEFAULT_TABLE_DISTANCE] 米、高 [DEFAULT_TABLE_HEIGHT] 米处,
  * 特雷门琴坐在桌上。用户用双手抓桌调过位置之后,下一次打开直接摆回上次调好的地方。
- * Stage 里不放别的东西。
+ * 场景和控制面板固定在世界坐标，琴台可移动。
  */
 @Composable
 fun PlayStage() {
     val lifecycleOwner = LocalLifecycleOwner.current
+    val assets = LocalContext.current.assets
     val density = LocalDensity.current
     val hudSize = with(density) { IntSize(PLAY_HUD_WIDTH_DP.dp.roundToPx(), PLAY_HUD_HEIGHT_DP.dp.roundToPx()) }
     val scopeSize = with(density) { IntSize(SCOPE_WIDTH_DP.dp.roundToPx(), SCOPE_HEIGHT_DP.dp.roundToPx()) }
@@ -146,6 +150,9 @@ fun PlayStage() {
             PlayPlacement.saveSession()
             ThereminSession.playRefs?.root?.destroy()
             ThereminSession.playRefs = null
+            ThereminSession.lesson.value = null
+            ThereminSession.changeGuide(null)
+            ThereminSession.hallFailed.value = false
             // 离开 Stage:游戏模式、快照和标记一起清掉,下次进控制台重新选
             ThereminSession.gameMode.value = false
             ThereminSession.gameAdjusting.value = false
@@ -164,26 +171,23 @@ fun PlayStage() {
             if (ThereminSession.stageOpen.value) {
                 if (ThereminSession.gameMode.value) {
                     AttachmentPanel(ThereminSession.GAME_PANEL_ID, size = gameSize) {
+                        val navigator = LocalSpatialNavigator.current
+                        val scope = rememberCoroutineScope()
                         GamePanel(
                             hud = ThereminSession.gameHud.value ?: fallbackGameHud(),
                             adjusting = ThereminSession.gameAdjusting.value,
                             playMode = ThereminSession.gamePlayMode.value,
                             onStart = { ThereminSession.gameCommand = GameCommand.Start },
                             onRestart = { ThereminSession.gameCommand = GameCommand.Restart },
-                            onExit = { ThereminSession.stopRequested.value = true },
+                            onExit = { requestStop(navigator, scope) },
                             onDifficulty = {
                                 ThereminSession.gameCommand = GameCommand.SetDifficulty(it)
-                                PlayPlacement.saveSession()
                             },
                             onPlayMode = {
                                 ThereminSession.gamePlayMode.value = it
                                 PlayPlacement.saveSession()
                             },
-                            // 曲目和自由演奏共用同一个选择:GameSystem 下一帧就按新曲子重建这一局
-                            onSongSelected = {
-                                ThereminSession.songId.value = it
-                                PlayPlacement.saveSession()
-                            },
+
                             onAdjustStart = { ThereminSession.gameAdjusting.value = true },
                             onAdjustDone = { ThereminSession.gameAdjusting.value = false },
                         )
@@ -193,7 +197,7 @@ fun PlayStage() {
                         PlayHudPanel()
                     }
                     AttachmentPanel(ThereminSession.SCOPE_PANEL_ID, size = scopeSize) {
-                        ScopePanel()
+                        if (ThereminSession.guide.value == null && ThereminSession.view.value == PlayView.SCOPE) ScopePanel()
                     }
                 }
             }
@@ -236,19 +240,31 @@ fun PlayStage() {
                 columnLength = pose.y - ThereminLayout.TABLE_TOP_THICKNESS - ThereminLayout.BASE_THICKNESS,
                 stretch = PlayPlacement.loadStretch(),
                 panels = panels,
-                // 演奏背景是真实房间:Stage 里没有别的光源,给琴和桌子打一盏主光
+                // 两种背景都给琴台一盏独立主光。
                 stageLighting = true,
             )
             if (gameMode) {
                 // 游戏模式:3D 斜音符跑道 + 手里那把琴旁的目标环/引导线
                 ThereminSession.gameRunway = buildGameRunway(refs)
                 ThereminSession.gameMarkers = buildGameMarkers(refs)
+            } else {
+                refs.lessonMarkers = buildGameMarkers(refs)
+                if (ThereminSession.guide.value != null) {
+                    ThereminSession.gameRunway = buildGameRunway(refs, visible = false)
+                }
+                ThereminSession.prepareLesson()
             }
             refs.root?.components[TransformComponent::class.java]?.apply {
                 setPosition(Vector3(pose.x, pose.y, pose.z))
                 setQuaternion(Quat(Vector3(0f, 1f, 0f), pose.yaw))
             }
             ThereminSession.playRefs = refs
+            // 琴台先可用，再准备剧院。两种模式都只加载一次，切换不会中断追踪或重建场景。
+            refs.hall = buildMoonHall(content, assets)
+            if (refs.hall == null) {
+                ThereminSession.hallFailed.value = true
+                ThereminSession.mrMode.value = true
+            }
         },
     )
 }

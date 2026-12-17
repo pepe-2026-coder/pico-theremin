@@ -37,7 +37,18 @@ class GameSession private constructor(
         val hitRatio: Float,
         /** S / A / B / C。 */
         val rank: String,
-    )
+        val pitchMiss: Int,
+        val volumeMiss: Int,
+        val trackingMiss: Int,
+    ) {
+        fun practiceHint(singleHand: Boolean = false): String = when {
+            miss == 0 -> "全曲命中 · 试试更高难度"
+            trackingMiss >= maxOf(pitchMiss, volumeMiss) ->
+                if (singleHand) "让右手保持在视野内" else "让双手保持在视野内"
+            volumeMiss >= pitchMiss -> if (singleHand) "右手保持在琴身上方" else "音量不足，左手再抬高一点"
+            else -> "右手对准后稍停一下"
+        }
+    }
 
     /**
      * 最近判完的一个音。演奏页用它在面板上直接显示"上一音 完美 +120",
@@ -231,6 +242,16 @@ class GameSession private constructor(
     /** 第 [index] 个音要求的音量高度 0..1(由力度换算);面板和跑道画音符块高度用。 */
     fun requiredVolumeOf(index: Int): Float? = requiredVolumes.getOrNull(index)
 
+    /** 用当前音的力度驱动辅助波峰；滑音窗口内留出收音空隙，连续同音也有音头。 */
+    internal fun assistedLevel(now: Float, rightReady: Boolean): Float {
+        if (!rightReady || !started || phase == Phase.FINISHED) return 0f
+        val t = songTimeAt(now)
+        if (t < 0f || t >= song.totalSeconds || !song.soundingAt(t)) return 0f
+        val i = song.indexAt(t)
+        if (t >= song.endSeconds(i) - minOf(.05f, glideSeconds(i))) return 0f
+        return requiredVolumes[i] + .04f
+    }
+
     /** 第 [index] 个音实际加的分(含连击加成);失误是 0。 */
     fun scoreGainOf(index: Int): Int = noteScoreGains.getOrNull(index) ?: 0
 
@@ -395,6 +416,9 @@ class GameSession private constructor(
             meanAbsCents = meanAbs,
             hitRatio = hitRatio,
             rank = rankOf(hitRatio),
+            pitchMiss = noteMissReasons.count { it == MissReason.PITCH },
+            volumeMiss = noteMissReasons.count { it == MissReason.VOLUME },
+            trackingMiss = noteMissReasons.count { it == MissReason.NO_HAND },
         )
     }
 

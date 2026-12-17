@@ -47,6 +47,13 @@ class ThereminEngine(context: Context) {
     var pitchSnap: Boolean = false
 
     private val pitchSnapQuantizer = PitchSnap()
+    private val assist = VolumeAssist()
+    var autoVolume = false
+        private set
+    var assistReady = false
+        private set
+    var effectiveGain = 0.0
+        private set
 
     /**
      * 这一帧实际**发出来**的差频(Hz)。吸附打开时它是吸附后的标准音;没有手或超出感应范围是 NaN。
@@ -134,7 +141,10 @@ class ThereminEngine(context: Context) {
      * 每帧调用:更新两只手(本地坐标)。传 null 表示这只手不在场。
      * 这个方法在渲染线程调用,只做很轻的计算。
      */
-    fun updateHands(right: HandSkeleton?, left: HandSkeleton?) {
+    fun updateHands(
+        right: HandSkeleton?, left: HandSkeleton?,
+        assistedGain: Double? = null, guideTarget: Int? = null,
+    ) {
         // 看门狗时间戳:场景逻辑每帧都会调到这里,音频线程据此判断"是不是还在被驱动"
         synth.lastHandsUpdateNanos = System.nanoTime()
         rightHand = right
@@ -193,7 +203,7 @@ class ThereminEngine(context: Context) {
         // 这时把量化器清掉,免得手回到自由演奏时还留着上一段的滞回。
         val snappedDistance: Double? = if (pitchSnap && overrideHz == null) {
             val range = circuit.midiRange()
-            snappedSoundingDistance(pitchSnapQuantizer, circuit, pitchDistanceM, range.first, range.last)
+            snappedSoundingDistance(pitchSnapQuantizer, circuit, pitchDistanceM, range.first, range.last, guideTarget)
         } else {
             pitchSnapQuantizer.reset()
             null
@@ -206,9 +216,6 @@ class ThereminEngine(context: Context) {
         }
         soundingDistanceM = soundingDistance.toFloat()
         synth.targetPitchDistanceM = soundingDistance
-        synth.targetVolumeDistanceM = volumeDistanceM.toDouble()
-        // 手不在环上方时把门限拉到 0:音高还在跟手,但没有声音
-        synth.volumeGate = if (volumeActive) 1.0 else 0.0
         // 手不在场,或离音高天线超过感应范围:渐变到静音,不会一直响最低音。
         // 吸附会把发声距离拉回音域内,所以门限必须看**手的真实距离**(简单演奏看覆盖值那段距离),
         // 否则手离开感应范围后还会被吸附成最低音一直响。
@@ -222,6 +229,19 @@ class ThereminEngine(context: Context) {
         }
         // 游戏简单演奏:手不在琴正前方那块区域里时也静音(音高覆盖值会留着,免得手一抖就换音)
         synth.rangeGate = baseGate * (pitchGateOverride?.coerceIn(0.0, 1.0) ?: 1.0)
+
+        // 保留左手真实测距。辅助只改变发声和音量显示，绝不构造虚拟手。
+        autoVolume = assistedGain != null
+        assistReady = assist.active(right?.palm?.y, autoVolume && synth.rangeGate >= 1.0, synth.muted)
+        effectiveGain = when {
+            assistedGain != null -> if (assistReady) assistedGain.coerceIn(0.0, 1.0) else 0.0
+            volumeActive -> circuit.volumeGain(volumeDistanceM.toDouble())
+            else -> 0.0
+        }
+        synth.targetVolumeDistanceM = if (autoVolume) circuit.distanceForVolumeGain(effectiveGain)
+            else volumeDistanceM.toDouble()
+        val gateOpen = if (autoVolume) effectiveGain > 0.0 else volumeActive
+        synth.volumeGate = if (gateOpen) 1.0 else 0.0
 
         // 面板状态:带 3 cm 迟滞,手停在感应范围边界上时音名不会一帧真一帧假
         val pitchFar = circuit.pitchFarM
@@ -265,13 +285,14 @@ class ThereminEngine(context: Context) {
             pitchCapacitancePF = circuit.pitchCapacitanceF(pitch) * 1e12,
             volumeCapacitancePF = circuit.volumeCapacitanceF(volume) * 1e12,
             // 手不在环上方时音量环不工作:面板上按 0 显示,不要拿"离得很远 = 满音量"误导人
-            volumeGain = if (volumeActive) circuit.volumeGain(volume) else 0.0,
+            volumeGain = effectiveGain,
+            autoVolume = autoVolume,
             pitchDistanceM = pitchDistanceM,
             volumeDistanceM = volumeDistanceM,
             pitchHandPresent = rightHand != null,
             volumeHandPresent = leftHand != null,
             pitchInRange = panelPitchInRange,
-            volumeInRange = volumeActive,
+            volumeInRange = if (autoVolume) assistReady else volumeActive,
         )
     }
 }
@@ -292,6 +313,7 @@ data class Telemetry(
     val volumeHandPresent: Boolean = false,
     /** 右手是否在音高天线的感应范围内(决定此刻是否真的在发声)。 */
     val pitchInRange: Boolean = false,
-    /** 左手是否在音量环的正上方(只有这时音量环才在起作用;手在侧面时为 false)。 */
+    /** 手动时左手在环正上方，单手辅助时右手已抬到发声区域。 */
     val volumeInRange: Boolean = false,
+    val autoVolume: Boolean = false,
 )
