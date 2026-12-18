@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<defs>
+ <linearGradient id="velvet" x1="0" y1="0" x2=".42" y2="1"><stop stop-color="#ce5351"/><stop offset=".58" stop-color="#99273c"/><stop offset="1" stop-color="#631637"/></linearGradient>
+ <linearGradient id="gold" x1="0" y1="0" x2="1" y2=".25"><stop stop-color="#ffce78"/><stop offset=".52" stop-color="#fff1bd"/><stop offset="1" stop-color="#ffc565"/></linearGradient>
+</defs>
+<rect id="background" width="1024" height="1024" fill="url(#velvet)"/>
+<g id="instrument">
+ <path d="M770 265V615M342 595H226a73 62 0 1 1 0-124h44" stroke="#ffe1a0" stroke-width="43" fill="none" stroke-linecap="round"/>
+ <circle cx="770" cy="264" r="44" fill="#ffdfa1"/>
+ <path d="M252 378C356 378 344 244 416 244S494 486 558 486 609 354 684 354" stroke="url(#gold)" stroke-width="55" stroke-linecap="round" fill="none"/>
+ <rect x="264" y="554" width="584" height="206" rx="59" fill="url(#gold)"/>
+ <rect x="304" y="596" width="504" height="122" rx="28" fill="#7b2330"/>
+ <g fill="#ffdf9d"><circle cx="386" cy="657" r="33"/><circle cx="499" cy="657" r="33"/><circle cx="612" cy="657" r="33"/><circle cx="725" cy="657" r="33"/></g>
+</g>
+</svg>

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 重新生成启动图标与 PICO 3D 图标资源。
 #
-# 母版（Seedream 生成后处理，见 source/prompt.txt）：
+# 母版（设计源文件为 source/theremin.svg）：
 #   source/icon-master-1024.png     2D 启动图标（1024×1024，方形）
 #   source/3d/icon_3d_layer_{0,1}.png  3D 图标图层（圆形，RGBA）
 #   source/3d/icon_3d_sdf_{0,1}.png    对应的高度图（内部白、边缘灰）
@@ -21,7 +21,7 @@ mkdir -p "$res_dir" "$drawable_dir" "$preview_dir"
 if [ -f "$src/icon-master-1024.png" ]; then
   cp "$src/icon-master-1024.png" "$res_dir/ic_spatial_launcher.png"
   master="$src/icon-master-1024.png"
-  echo "icon  -> $res_dir/ic_spatial_launcher.png (from Seedream master)"
+  echo "icon  -> $res_dir/ic_spatial_launcher.png (from master)"
 else
   svg="$here/ic_spatial_launcher.svg"
   command -v rsvg-convert >/dev/null || { echo "need rsvg-convert (brew install librsvg)"; exit 1; }
